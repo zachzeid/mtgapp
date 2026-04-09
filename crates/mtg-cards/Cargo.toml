@@ -1,0 +1,10 @@
+[package]
+name = "mtg-cards"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+mtg-types = { path = "../mtg-types" }
+serde = { workspace = true }
+serde_json = { workspace = true }

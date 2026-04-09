@@ -1,0 +1,13 @@
+[package]
+name = "mtg-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+mtg-types = { path = "../mtg-types" }
+mtg-engine = { path = "../mtg-engine" }
+mtg-cards = { path = "../mtg-cards" }
+clap = { workspace = true }
+colored = { workspace = true }
+serde_json = { workspace = true }
