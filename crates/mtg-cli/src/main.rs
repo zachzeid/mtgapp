@@ -82,12 +82,17 @@ fn main() {
 
         display::display_game_state(&state);
 
-        let Some(priority_holder) = state.priority_holder() else {
+        // Determine who needs to act
+        let acting_player = if let Some(prompt) = &state.prompt {
+            prompt.player
+        } else if let Some(holder) = state.priority_holder() {
+            holder
+        } else {
             break;
         };
 
-        let action = input::get_player_action(&state, priority_holder);
-        match apply_action(&state, priority_holder, &action) {
+        let action = input::get_player_action(&state, acting_player);
+        match apply_action(&state, acting_player, &action) {
             Ok(new_state) => {
                 state = new_state;
             }
