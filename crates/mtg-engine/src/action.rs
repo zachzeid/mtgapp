@@ -1,4 +1,4 @@
-use mtg_types::action::Action;
+use mtg_types::action::{Action, Choice};
 use mtg_types::error::GameError;
 use mtg_types::object::GameObjectId;
 use mtg_types::player::PlayerId;
@@ -7,6 +7,7 @@ use mtg_types::zone::Zone;
 use crate::game::GameState;
 use crate::priority;
 use crate::sba;
+use crate::stack;
 use crate::zones;
 
 pub fn apply_action(
@@ -23,11 +24,45 @@ pub fn apply_action(
 
     let mut new_state = state.clone();
 
-    match action {
-        Action::PassPriority => handle_pass_priority(&mut new_state, player_id)?,
-        Action::PlayLand(obj_id) => handle_play_land(&mut new_state, player_id, *obj_id)?,
-        Action::Concede => handle_concede(&mut new_state, player_id)?,
-        _ => return Err(GameError::IllegalAction(action.clone())),
+    // If there's a prompt, only MakeChoice and Concede are allowed
+    if new_state.has_prompt() {
+        match action {
+            Action::MakeChoice(choice) => {
+                handle_make_choice(&mut new_state, player_id, choice)?;
+            }
+            Action::Concede => {
+                handle_concede(&mut new_state, player_id)?;
+            }
+            _ => {
+                let prompt = new_state.prompt.as_ref().unwrap();
+                return Err(GameError::ChoiceRequired(
+                    prompt.player,
+                    format!("must respond to prompt: {:?}", prompt.kind),
+                ));
+            }
+        }
+    } else {
+        match action {
+            Action::PassPriority => handle_pass_priority(&mut new_state, player_id)?,
+            Action::PlayLand(obj_id) => handle_play_land(&mut new_state, player_id, *obj_id)?,
+            Action::CastSpell(obj_id, targets) => {
+                stack::cast_spell(&mut new_state, player_id, *obj_id, targets.clone())?;
+            }
+            Action::ActivateAbility(obj_id, ability_index, targets) => {
+                stack::activate_ability(
+                    &mut new_state,
+                    player_id,
+                    *obj_id,
+                    *ability_index,
+                    targets.clone(),
+                )?;
+            }
+            Action::MakeChoice(choice) => {
+                handle_make_choice(&mut new_state, player_id, choice)?;
+            }
+            Action::Concede => handle_concede(&mut new_state, player_id)?,
+            _ => return Err(GameError::IllegalAction(action.clone())),
+        }
     }
 
     // Check and apply state-based actions
@@ -67,7 +102,19 @@ fn handle_pass_priority(state: &mut GameState, player_id: PlayerId) -> Result<()
                 priority::start_next_turn(state);
             }
         } else {
-            state.stack.pop();
+            // Resolve top of stack
+            stack::resolve_top_of_stack(state)?;
+
+            // Post-resolution SBA loop
+            loop {
+                let sbas = sba::check_state_based_actions(state);
+                if sbas.is_empty() {
+                    break;
+                }
+                apply_state_based_actions(state, &sbas);
+            }
+
+            // Give active player priority after resolution
             priority::give_priority_to_active_player(state);
         }
     }
@@ -117,8 +164,17 @@ fn handle_play_land(
         return Err(GameError::IllegalAction(Action::PlayLand(obj_id)));
     }
 
-    zones::move_object(state, obj_id, Zone::Battlefield)?;
+    let new_id = zones::move_object(state, obj_id, Zone::Battlefield)?;
     state.players[player_id.0 as usize].lands_played_this_turn += 1;
+
+    // Emit ETB event for the land
+    state
+        .pending_events
+        .push(mtg_types::event::GameEvent::ObjectEnteredBattlefield {
+            object_id: new_id,
+            controller: player_id,
+        });
+
     priority::reset_passes(state);
 
     Ok(())
@@ -129,6 +185,58 @@ fn handle_concede(state: &mut GameState, player_id: PlayerId) -> Result<(), Game
     Ok(())
 }
 
+fn handle_make_choice(
+    state: &mut GameState,
+    player_id: PlayerId,
+    choice: &Choice,
+) -> Result<(), GameError> {
+    let prompt = state
+        .prompt
+        .as_ref()
+        .ok_or(GameError::IllegalAction(Action::MakeChoice(choice.clone())))?;
+
+    if prompt.player != player_id {
+        return Err(GameError::ChoiceRequired(
+            prompt.player,
+            "wrong player for this choice".to_string(),
+        ));
+    }
+
+    match &prompt.kind {
+        mtg_types::prompt::PromptKind::LegendaryChoice { options, .. } => {
+            if let Choice::ChooseCards(kept) = choice {
+                if kept.len() != 1 || !options.contains(&kept[0]) {
+                    return Err(GameError::InvalidTarget(
+                        "must choose exactly one legendary to keep".to_string(),
+                    ));
+                }
+                let keep = kept[0];
+                let others: Vec<GameObjectId> =
+                    options.iter().copied().filter(|&id| id != keep).collect();
+                state.prompt = None;
+                for obj_id in others {
+                    let _ = zones::move_object(state, obj_id, Zone::Graveyard);
+                }
+                Ok(())
+            } else {
+                Err(GameError::InvalidTarget(
+                    "expected ChooseCards for legendary choice".to_string(),
+                ))
+            }
+        }
+        mtg_types::prompt::PromptKind::OrderTriggers(_) => {
+            // Will be fully implemented with trigger system
+            state.prompt = None;
+            Ok(())
+        }
+        mtg_types::prompt::PromptKind::ChooseTargets { .. } => {
+            // Will be fully implemented with trigger system
+            state.prompt = None;
+            Ok(())
+        }
+    }
+}
+
 fn apply_state_based_actions(state: &mut GameState, sbas: &[sba::StateBasedAction]) {
     for sba_action in sbas {
         match sba_action {
@@ -136,6 +244,17 @@ fn apply_state_based_actions(state: &mut GameState, sbas: &[sba::StateBasedActio
                 state.players[pid.0 as usize].has_lost = true;
             }
             sba::StateBasedAction::CreatureDies(obj_id, _) => {
+                if let Some(obj) = state.objects.get(obj_id) {
+                    let card_id = obj.card_id;
+                    let owner = obj.owner;
+                    state
+                        .pending_events
+                        .push(mtg_types::event::GameEvent::ObjectDied {
+                            object_id: *obj_id,
+                            card_id,
+                            owner,
+                        });
+                }
                 let _ = zones::move_object(state, *obj_id, Zone::Graveyard);
             }
             sba::StateBasedAction::CountersCancelOut(obj_id) => {
@@ -144,8 +263,14 @@ fn apply_state_based_actions(state: &mut GameState, sbas: &[sba::StateBasedActio
             sba::StateBasedAction::TokenCeasesToExist(obj_id) => {
                 state.objects.remove(obj_id);
             }
-            sba::StateBasedAction::LegendaryRule(_, _, _) => {
-                // Requires player choice — skip for now
+            sba::StateBasedAction::LegendaryRule(controller, name, options) => {
+                state.prompt = Some(mtg_types::prompt::EnginePrompt {
+                    player: *controller,
+                    kind: mtg_types::prompt::PromptKind::LegendaryChoice {
+                        name: name.clone(),
+                        options: options.clone(),
+                    },
+                });
             }
             sba::StateBasedAction::AuraFallsOff(obj_id) => {
                 let _ = zones::move_object(state, *obj_id, Zone::Graveyard);
@@ -165,6 +290,12 @@ mod tests {
     use mtg_types::format::FormatRules;
     use mtg_types::mana::ManaCost;
     use std::collections::HashMap;
+
+    use crate::mana;
+    use mtg_types::ability::{AbilityDef, ActivatedAbility, TargetSpec};
+    use mtg_types::action::Target;
+    use mtg_types::color::Color;
+    use mtg_types::effect::{DamageAmount, Effect, TargetRef};
 
     fn setup_game() -> GameState {
         let forest = Card {
@@ -205,6 +336,84 @@ mod tests {
         };
         priority::give_priority_to_active_player(&mut state);
         state
+    }
+
+    fn setup_game_with_spells() -> GameState {
+        let forest = Card {
+            id: CardId(1),
+            name: "Forest".to_string(),
+            mana_cost: ManaCost::new(),
+            supertypes: vec![Supertype::Basic],
+            card_types: vec![CardType::Land],
+            subtypes: vec![],
+            oracle_text: String::new(),
+            power: None,
+            toughness: None,
+            loyalty: None,
+            color_identity: ColorSet::new(),
+            keywords: vec![],
+            abilities: vec![],
+        };
+        let bolt = Card {
+            id: CardId(3),
+            name: "Lightning Bolt".to_string(),
+            mana_cost: ManaCost::parse("{R}").unwrap(),
+            supertypes: vec![],
+            card_types: vec![CardType::Instant],
+            subtypes: vec![],
+            oracle_text: String::new(),
+            power: None,
+            toughness: None,
+            loyalty: None,
+            color_identity: ColorSet::from_colors(&[Color::Red]),
+            keywords: vec![],
+            abilities: vec![AbilityDef::Activated(ActivatedAbility {
+                mana_cost: ManaCost::new(),
+                tap_cost: false,
+                additional_costs: vec![],
+                effect: Effect::Damage {
+                    amount: DamageAmount::Fixed(3),
+                    target: TargetRef::Chosen(0),
+                },
+                target: Some(TargetSpec::AnyTarget),
+            })],
+        };
+
+        let mut registry = HashMap::new();
+        registry.insert(CardId(1), forest);
+        registry.insert(CardId(3), bolt);
+
+        let deck: Vec<CardId> = std::iter::repeat_n(CardId(1), 15)
+            .chain(std::iter::repeat_n(CardId(3), 5))
+            .collect();
+
+        let config = GameConfig {
+            format_rules: FormatRules::standard(),
+            players: vec![
+                ("Alice".to_string(), deck.clone()),
+                ("Bob".to_string(), deck),
+            ],
+            commanders: vec![None, None],
+            seed: 42,
+        };
+
+        let mut state = new_game(config, registry);
+        draw_opening_hands(&mut state, 7).unwrap();
+        state.turn_phase = TurnPhase {
+            phase: Phase::PreCombatMain,
+            step: Step::Main,
+        };
+        priority::give_priority_to_active_player(&mut state);
+        mana::add_mana(&mut state, PlayerId(0), Color::Red, 5);
+        state
+    }
+
+    fn find_in_hand(state: &GameState, player: PlayerId, card_id: CardId) -> Option<GameObjectId> {
+        state.players[player.0 as usize]
+            .hand
+            .iter()
+            .find(|&&obj_id| state.objects.get(&obj_id).map(|o| o.card_id) == Some(card_id))
+            .copied()
     }
 
     #[test]
@@ -258,5 +467,66 @@ mod tests {
         state.game_over = true;
         let result = apply_action(&state, PlayerId(0), &Action::PassPriority);
         assert!(matches!(result, Err(GameError::GameOver)));
+    }
+
+    #[test]
+    fn test_cast_spell_via_action() {
+        let state = setup_game_with_spells();
+        let bolt_id = find_in_hand(&state, PlayerId(0), CardId(3)).unwrap();
+        let new_state = apply_action(
+            &state,
+            PlayerId(0),
+            &Action::CastSpell(bolt_id, vec![Target::Player(PlayerId(1))]),
+        )
+        .unwrap();
+        assert_eq!(new_state.stack.len(), 1);
+    }
+
+    #[test]
+    fn test_cast_and_resolve_bolt() {
+        let state = setup_game_with_spells();
+        let bolt_id = find_in_hand(&state, PlayerId(0), CardId(3)).unwrap();
+
+        // Cast bolt targeting Bob
+        let state = apply_action(
+            &state,
+            PlayerId(0),
+            &Action::CastSpell(bolt_id, vec![Target::Player(PlayerId(1))]),
+        )
+        .unwrap();
+
+        // Both pass — bolt resolves
+        let state = apply_action(&state, PlayerId(0), &Action::PassPriority).unwrap();
+        let state = apply_action(&state, PlayerId(1), &Action::PassPriority).unwrap();
+
+        assert_eq!(state.players[1].life, 17);
+        assert!(state.stack.is_empty());
+    }
+
+    #[test]
+    fn test_respond_to_spell() {
+        let mut state = setup_game_with_spells();
+        mana::add_mana(&mut state, PlayerId(1), Color::Red, 3);
+
+        let bolt_id = find_in_hand(&state, PlayerId(0), CardId(3)).unwrap();
+
+        // Alice casts bolt targeting Bob
+        let state = apply_action(
+            &state,
+            PlayerId(0),
+            &Action::CastSpell(bolt_id, vec![Target::Player(PlayerId(1))]),
+        )
+        .unwrap();
+
+        // Alice passes
+        let state = apply_action(&state, PlayerId(0), &Action::PassPriority).unwrap();
+
+        // Bob has priority — could respond
+        assert_eq!(state.priority_holder(), Some(PlayerId(1)));
+        assert_eq!(state.stack.len(), 1);
+
+        // Bob passes too — bolt resolves
+        let state = apply_action(&state, PlayerId(1), &Action::PassPriority).unwrap();
+        assert_eq!(state.players[1].life, 17);
     }
 }
