@@ -5,6 +5,8 @@ pub mod combat;
 pub mod game;
 pub mod mana;
 pub mod priority;
+pub mod resolve;
 pub mod sba;
+pub mod stack;
 pub mod turn;
 pub mod zones;
