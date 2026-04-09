@@ -39,6 +39,8 @@ pub enum GameError {
     PlayerAlreadyLost(PlayerId),
     #[error("engine requires a choice from player {0:?}: {1}")]
     ChoiceRequired(PlayerId, String),
+    #[error("not yet implemented: {0}")]
+    NotYetImplemented(String),
 }
 
 #[cfg(test)]
