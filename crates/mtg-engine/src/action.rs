@@ -114,6 +114,9 @@ fn handle_pass_priority(state: &mut GameState, player_id: PlayerId) -> Result<()
                 apply_state_based_actions(state, &sbas);
             }
 
+            // Check for triggered abilities
+            crate::triggers::post_resolution_trigger_loop(state);
+
             // Give active player priority after resolution
             priority::give_priority_to_active_player(state);
         }
