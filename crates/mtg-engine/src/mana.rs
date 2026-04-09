@@ -86,11 +86,15 @@ fn most_abundant_color(pool: &ManaPool) -> Option<Color> {
 }
 
 pub fn add_mana(state: &mut GameState, player_id: PlayerId, color: Color, amount: u32) {
-    state.players[player_id.0 as usize].mana_pool.add(color, amount);
+    state.players[player_id.0 as usize]
+        .mana_pool
+        .add(color, amount);
 }
 
 pub fn add_colorless_mana(state: &mut GameState, player_id: PlayerId, amount: u32) {
-    state.players[player_id.0 as usize].mana_pool.add_colorless(amount);
+    state.players[player_id.0 as usize]
+        .mana_pool
+        .add_colorless(amount);
 }
 
 pub fn empty_mana_pool(state: &mut GameState, player_id: PlayerId) {
@@ -129,7 +133,10 @@ mod tests {
         let deck = vec![CardId(1); 10];
         let config = GameConfig {
             format_rules: FormatRules::standard(),
-            players: vec![("Alice".to_string(), deck.clone()), ("Bob".to_string(), deck)],
+            players: vec![
+                ("Alice".to_string(), deck.clone()),
+                ("Bob".to_string(), deck),
+            ],
             commanders: vec![None, None],
             seed: 42,
         };

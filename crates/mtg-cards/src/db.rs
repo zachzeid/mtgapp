@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use mtg_types::ability::{AbilityDef, ActivatedAbility, KeywordAbility, TargetSpec};
 use mtg_types::card::{Card, CardId, CardType, Supertype};
 use mtg_types::color::{Color, ColorSet};
-use mtg_types::effect::{DamageAmount, Duration, Effect, LifeAmount, PlayerRef, TargetRef};
+use mtg_types::effect::{DamageAmount, Duration, Effect, PlayerRef, TargetRef};
 use mtg_types::mana::ManaCost;
 
 pub struct CardDatabase {
@@ -11,9 +11,18 @@ pub struct CardDatabase {
     next_id: u64,
 }
 
+impl Default for CardDatabase {
+    fn default() -> Self {
+        Self {
+            cards: HashMap::new(),
+            next_id: 1,
+        }
+    }
+}
+
 impl CardDatabase {
     pub fn new() -> Self {
-        Self { cards: HashMap::new(), next_id: 1 }
+        Self::default()
     }
 
     pub fn insert(&mut self, card: Card) {
@@ -47,80 +56,249 @@ impl CardDatabase {
         db.insert(basic_land(5, "Swamp", "Swamp", Color::Black));
 
         // Creatures
-        db.insert(simple_creature(10, "Grizzly Bears", "{1}{G}", 2, 2, &[Color::Green], vec![]));
-        db.insert(simple_creature(11, "Llanowar Elves", "{G}", 1, 1, &[Color::Green], vec![]));
-        db.insert(simple_creature(12, "Serra Angel", "{3}{W}{W}", 4, 4, &[Color::White], vec![KeywordAbility::Flying, KeywordAbility::Vigilance]));
-        db.insert(simple_creature(13, "Shivan Dragon", "{4}{R}{R}", 5, 5, &[Color::Red], vec![KeywordAbility::Flying]));
-        db.insert(simple_creature(14, "Phantom Warrior", "{1}{U}{U}", 2, 2, &[Color::Blue], vec![]));
-        db.insert(simple_creature(15, "Drudge Skeletons", "{1}{B}", 1, 1, &[Color::Black], vec![]));
-        db.insert(simple_creature(16, "Goblin Guide", "{R}", 2, 2, &[Color::Red], vec![KeywordAbility::Haste]));
-        db.insert(simple_creature(17, "Wall of Omens", "{1}{W}", 0, 4, &[Color::White], vec![KeywordAbility::Defender]));
-        db.insert(simple_creature(18, "Baneslayer Angel", "{3}{W}{W}", 5, 5, &[Color::White], vec![KeywordAbility::Flying, KeywordAbility::FirstStrike, KeywordAbility::Lifelink]));
-        db.insert(simple_creature(19, "Vampire Nighthawk", "{1}{B}{B}", 2, 3, &[Color::Black], vec![KeywordAbility::Flying, KeywordAbility::Deathtouch, KeywordAbility::Lifelink]));
-        db.insert(simple_creature(20, "Giant Spider", "{3}{G}", 2, 4, &[Color::Green], vec![KeywordAbility::Reach]));
-        db.insert(simple_creature(21, "Charging Badger", "{G}", 1, 1, &[Color::Green], vec![KeywordAbility::Trample]));
-        db.insert(simple_creature(22, "Goblin War Drums", "{2}{R}", 2, 2, &[Color::Red], vec![KeywordAbility::Menace]));
-        db.insert(simple_creature(23, "Hexproof Fox", "{1}{G}", 2, 2, &[Color::Green], vec![KeywordAbility::Hexproof]));
-        db.insert(simple_creature(24, "Carnage Tyrant", "{4}{G}{G}", 7, 6, &[Color::Green], vec![KeywordAbility::Trample, KeywordAbility::Hexproof]));
+        db.insert(simple_creature(
+            10,
+            "Grizzly Bears",
+            "{1}{G}",
+            2,
+            2,
+            &[Color::Green],
+            vec![],
+        ));
+        db.insert(simple_creature(
+            11,
+            "Llanowar Elves",
+            "{G}",
+            1,
+            1,
+            &[Color::Green],
+            vec![],
+        ));
+        db.insert(simple_creature(
+            12,
+            "Serra Angel",
+            "{3}{W}{W}",
+            4,
+            4,
+            &[Color::White],
+            vec![KeywordAbility::Flying, KeywordAbility::Vigilance],
+        ));
+        db.insert(simple_creature(
+            13,
+            "Shivan Dragon",
+            "{4}{R}{R}",
+            5,
+            5,
+            &[Color::Red],
+            vec![KeywordAbility::Flying],
+        ));
+        db.insert(simple_creature(
+            14,
+            "Phantom Warrior",
+            "{1}{U}{U}",
+            2,
+            2,
+            &[Color::Blue],
+            vec![],
+        ));
+        db.insert(simple_creature(
+            15,
+            "Drudge Skeletons",
+            "{1}{B}",
+            1,
+            1,
+            &[Color::Black],
+            vec![],
+        ));
+        db.insert(simple_creature(
+            16,
+            "Goblin Guide",
+            "{R}",
+            2,
+            2,
+            &[Color::Red],
+            vec![KeywordAbility::Haste],
+        ));
+        db.insert(simple_creature(
+            17,
+            "Wall of Omens",
+            "{1}{W}",
+            0,
+            4,
+            &[Color::White],
+            vec![KeywordAbility::Defender],
+        ));
+        db.insert(simple_creature(
+            18,
+            "Baneslayer Angel",
+            "{3}{W}{W}",
+            5,
+            5,
+            &[Color::White],
+            vec![
+                KeywordAbility::Flying,
+                KeywordAbility::FirstStrike,
+                KeywordAbility::Lifelink,
+            ],
+        ));
+        db.insert(simple_creature(
+            19,
+            "Vampire Nighthawk",
+            "{1}{B}{B}",
+            2,
+            3,
+            &[Color::Black],
+            vec![
+                KeywordAbility::Flying,
+                KeywordAbility::Deathtouch,
+                KeywordAbility::Lifelink,
+            ],
+        ));
+        db.insert(simple_creature(
+            20,
+            "Giant Spider",
+            "{3}{G}",
+            2,
+            4,
+            &[Color::Green],
+            vec![KeywordAbility::Reach],
+        ));
+        db.insert(simple_creature(
+            21,
+            "Charging Badger",
+            "{G}",
+            1,
+            1,
+            &[Color::Green],
+            vec![KeywordAbility::Trample],
+        ));
+        db.insert(simple_creature(
+            22,
+            "Goblin War Drums",
+            "{2}{R}",
+            2,
+            2,
+            &[Color::Red],
+            vec![KeywordAbility::Menace],
+        ));
+        db.insert(simple_creature(
+            23,
+            "Hexproof Fox",
+            "{1}{G}",
+            2,
+            2,
+            &[Color::Green],
+            vec![KeywordAbility::Hexproof],
+        ));
+        db.insert(simple_creature(
+            24,
+            "Carnage Tyrant",
+            "{4}{G}{G}",
+            7,
+            6,
+            &[Color::Green],
+            vec![KeywordAbility::Trample, KeywordAbility::Hexproof],
+        ));
 
         // Instants
         db.insert(Card {
-            id: CardId(30), name: "Lightning Bolt".to_string(),
+            id: CardId(30),
+            name: "Lightning Bolt".to_string(),
             mana_cost: ManaCost::parse("{R}").unwrap(),
-            supertypes: vec![], card_types: vec![CardType::Instant], subtypes: vec![],
+            supertypes: vec![],
+            card_types: vec![CardType::Instant],
+            subtypes: vec![],
             oracle_text: "Lightning Bolt deals 3 damage to any target.".to_string(),
-            power: None, toughness: None, loyalty: None,
+            power: None,
+            toughness: None,
+            loyalty: None,
             color_identity: ColorSet::from_colors(&[Color::Red]),
             keywords: vec![],
             abilities: vec![AbilityDef::Activated(ActivatedAbility {
-                mana_cost: ManaCost::new(), tap_cost: false, additional_costs: vec![],
-                effect: Effect::Damage { amount: DamageAmount::Fixed(3), target: TargetRef::Chosen(0) },
+                mana_cost: ManaCost::new(),
+                tap_cost: false,
+                additional_costs: vec![],
+                effect: Effect::Damage {
+                    amount: DamageAmount::Fixed(3),
+                    target: TargetRef::Chosen(0),
+                },
                 target: Some(TargetSpec::AnyTarget),
             })],
         });
 
         db.insert(Card {
-            id: CardId(31), name: "Giant Growth".to_string(),
+            id: CardId(31),
+            name: "Giant Growth".to_string(),
             mana_cost: ManaCost::parse("{G}").unwrap(),
-            supertypes: vec![], card_types: vec![CardType::Instant], subtypes: vec![],
+            supertypes: vec![],
+            card_types: vec![CardType::Instant],
+            subtypes: vec![],
             oracle_text: "Target creature gets +3/+3 until end of turn.".to_string(),
-            power: None, toughness: None, loyalty: None,
+            power: None,
+            toughness: None,
+            loyalty: None,
             color_identity: ColorSet::from_colors(&[Color::Green]),
             keywords: vec![],
             abilities: vec![AbilityDef::Activated(ActivatedAbility {
-                mana_cost: ManaCost::new(), tap_cost: false, additional_costs: vec![],
-                effect: Effect::Pump { target: TargetRef::Chosen(0), power: 3, toughness: 3, duration: Duration::EndOfTurn },
+                mana_cost: ManaCost::new(),
+                tap_cost: false,
+                additional_costs: vec![],
+                effect: Effect::Pump {
+                    target: TargetRef::Chosen(0),
+                    power: 3,
+                    toughness: 3,
+                    duration: Duration::EndOfTurn,
+                },
                 target: Some(TargetSpec::Creature),
             })],
         });
 
         db.insert(Card {
-            id: CardId(32), name: "Counterspell".to_string(),
+            id: CardId(32),
+            name: "Counterspell".to_string(),
             mana_cost: ManaCost::parse("{U}{U}").unwrap(),
-            supertypes: vec![], card_types: vec![CardType::Instant], subtypes: vec![],
+            supertypes: vec![],
+            card_types: vec![CardType::Instant],
+            subtypes: vec![],
             oracle_text: "Counter target spell.".to_string(),
-            power: None, toughness: None, loyalty: None,
+            power: None,
+            toughness: None,
+            loyalty: None,
             color_identity: ColorSet::from_colors(&[Color::Blue]),
             keywords: vec![],
             abilities: vec![AbilityDef::Activated(ActivatedAbility {
-                mana_cost: ManaCost::new(), tap_cost: false, additional_costs: vec![],
-                effect: Effect::Counter { target: TargetRef::Chosen(0) },
+                mana_cost: ManaCost::new(),
+                tap_cost: false,
+                additional_costs: vec![],
+                effect: Effect::Counter {
+                    target: TargetRef::Chosen(0),
+                },
                 target: Some(TargetSpec::Spell),
             })],
         });
 
         // Sorceries
         db.insert(Card {
-            id: CardId(40), name: "Divination".to_string(),
+            id: CardId(40),
+            name: "Divination".to_string(),
             mana_cost: ManaCost::parse("{2}{U}").unwrap(),
-            supertypes: vec![], card_types: vec![CardType::Sorcery], subtypes: vec![],
+            supertypes: vec![],
+            card_types: vec![CardType::Sorcery],
+            subtypes: vec![],
             oracle_text: "Draw two cards.".to_string(),
-            power: None, toughness: None, loyalty: None,
+            power: None,
+            toughness: None,
+            loyalty: None,
             color_identity: ColorSet::from_colors(&[Color::Blue]),
             keywords: vec![],
             abilities: vec![AbilityDef::Activated(ActivatedAbility {
-                mana_cost: ManaCost::new(), tap_cost: false, additional_costs: vec![],
-                effect: Effect::DrawCards { player: PlayerRef::Controller, count: 2 },
+                mana_cost: ManaCost::new(),
+                tap_cost: false,
+                additional_costs: vec![],
+                effect: Effect::DrawCards {
+                    player: PlayerRef::Controller,
+                    count: 2,
+                },
                 target: None,
             })],
         });
@@ -132,32 +310,55 @@ impl CardDatabase {
 
 fn basic_land(id: u64, name: &str, subtype: &str, produces: Color) -> Card {
     Card {
-        id: CardId(id), name: name.to_string(), mana_cost: ManaCost::new(),
-        supertypes: vec![Supertype::Basic], card_types: vec![CardType::Land],
+        id: CardId(id),
+        name: name.to_string(),
+        mana_cost: ManaCost::new(),
+        supertypes: vec![Supertype::Basic],
+        card_types: vec![CardType::Land],
         subtypes: vec![subtype.to_string()],
         oracle_text: format!("{{T}}: Add {{{}}}.", color_letter(produces)),
-        power: None, toughness: None, loyalty: None,
+        power: None,
+        toughness: None,
+        loyalty: None,
         color_identity: ColorSet::from_colors(&[produces]),
-        keywords: vec![], abilities: vec![],
+        keywords: vec![],
+        abilities: vec![],
     }
 }
 
-fn simple_creature(id: u64, name: &str, cost: &str, power: i32, toughness: i32, colors: &[Color], keywords: Vec<KeywordAbility>) -> Card {
+fn simple_creature(
+    id: u64,
+    name: &str,
+    cost: &str,
+    power: i32,
+    toughness: i32,
+    colors: &[Color],
+    keywords: Vec<KeywordAbility>,
+) -> Card {
     Card {
-        id: CardId(id), name: name.to_string(),
+        id: CardId(id),
+        name: name.to_string(),
         mana_cost: ManaCost::parse(cost).unwrap(),
-        supertypes: vec![], card_types: vec![CardType::Creature], subtypes: vec![],
+        supertypes: vec![],
+        card_types: vec![CardType::Creature],
+        subtypes: vec![],
         oracle_text: String::new(),
-        power: Some(power), toughness: Some(toughness), loyalty: None,
+        power: Some(power),
+        toughness: Some(toughness),
+        loyalty: None,
         color_identity: ColorSet::from_colors(colors),
-        keywords, abilities: vec![],
+        keywords,
+        abilities: vec![],
     }
 }
 
 fn color_letter(c: Color) -> char {
     match c {
-        Color::White => 'W', Color::Blue => 'U', Color::Black => 'B',
-        Color::Red => 'R', Color::Green => 'G',
+        Color::White => 'W',
+        Color::Blue => 'U',
+        Color::Black => 'B',
+        Color::Red => 'R',
+        Color::Green => 'G',
     }
 }
 

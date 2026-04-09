@@ -33,7 +33,9 @@ pub fn apply_action(
     // Check and apply state-based actions
     loop {
         let sbas = sba::check_state_based_actions(&new_state);
-        if sbas.is_empty() { break; }
+        if sbas.is_empty() {
+            break;
+        }
         apply_state_based_actions(&mut new_state, &sbas);
     }
 
@@ -49,7 +51,9 @@ pub fn apply_action(
 }
 
 fn handle_pass_priority(state: &mut GameState, player_id: PlayerId) -> Result<(), GameError> {
-    let holder = state.priority_holder().ok_or(GameError::NoPriority(player_id))?;
+    let holder = state
+        .priority_holder()
+        .ok_or(GameError::NoPriority(player_id))?;
     if holder != player_id {
         return Err(GameError::NoPriority(player_id));
     }
@@ -76,7 +80,9 @@ fn handle_play_land(
     player_id: PlayerId,
     obj_id: GameObjectId,
 ) -> Result<(), GameError> {
-    let holder = state.priority_holder().ok_or(GameError::NoPriority(player_id))?;
+    let holder = state
+        .priority_holder()
+        .ok_or(GameError::NoPriority(player_id))?;
     if holder != player_id {
         return Err(GameError::NoPriority(player_id));
     }
@@ -96,11 +102,17 @@ fn handle_play_land(
         return Err(GameError::NoLandPlaysRemaining);
     }
 
-    let obj = state.objects.get(&obj_id).ok_or(GameError::ObjectNotFound(obj_id))?;
+    let obj = state
+        .objects
+        .get(&obj_id)
+        .ok_or(GameError::ObjectNotFound(obj_id))?;
     if obj.zone != Zone::Hand {
         return Err(GameError::WrongZone(obj_id, Zone::Hand));
     }
-    let card = state.card_registry.get(&obj.card_id).ok_or(GameError::ObjectNotFound(obj_id))?;
+    let card = state
+        .card_registry
+        .get(&obj.card_id)
+        .ok_or(GameError::ObjectNotFound(obj_id))?;
     if !card.is_land() {
         return Err(GameError::IllegalAction(Action::PlayLand(obj_id)));
     }
@@ -146,23 +158,29 @@ fn apply_state_based_actions(state: &mut GameState, sbas: &[sba::StateBasedActio
 mod tests {
     use super::*;
     use crate::game::{new_game, GameConfig};
+    use crate::turn::{Phase, Step, TurnPhase};
     use crate::zones::draw_opening_hands;
     use mtg_types::card::{Card, CardId, CardType, Supertype};
     use mtg_types::color::ColorSet;
     use mtg_types::format::FormatRules;
     use mtg_types::mana::ManaCost;
-    use crate::turn::{Phase, Step, TurnPhase};
     use std::collections::HashMap;
 
     fn setup_game() -> GameState {
         let forest = Card {
-            id: CardId(1), name: "Forest".to_string(),
+            id: CardId(1),
+            name: "Forest".to_string(),
             mana_cost: ManaCost::new(),
-            supertypes: vec![Supertype::Basic], card_types: vec![CardType::Land],
+            supertypes: vec![Supertype::Basic],
+            card_types: vec![CardType::Land],
             subtypes: vec!["Forest".to_string()],
             oracle_text: "{T}: Add {G}".to_string(),
-            power: None, toughness: None, loyalty: None,
-            color_identity: ColorSet::new(), keywords: vec![], abilities: vec![],
+            power: None,
+            toughness: None,
+            loyalty: None,
+            color_identity: ColorSet::new(),
+            keywords: vec![],
+            abilities: vec![],
         };
         let mut registry = HashMap::new();
         registry.insert(CardId(1), forest);
@@ -170,7 +188,10 @@ mod tests {
         let deck = vec![CardId(1); 20];
         let config = GameConfig {
             format_rules: FormatRules::standard(),
-            players: vec![("Alice".to_string(), deck.clone()), ("Bob".to_string(), deck)],
+            players: vec![
+                ("Alice".to_string(), deck.clone()),
+                ("Bob".to_string(), deck),
+            ],
             commanders: vec![None, None],
             seed: 42,
         };
@@ -178,7 +199,10 @@ mod tests {
         let mut state = new_game(config, registry);
         draw_opening_hands(&mut state, 7).unwrap();
 
-        state.turn_phase = TurnPhase { phase: Phase::PreCombatMain, step: Step::Main };
+        state.turn_phase = TurnPhase {
+            phase: Phase::PreCombatMain,
+            step: Step::Main,
+        };
         priority::give_priority_to_active_player(&mut state);
         state
     }

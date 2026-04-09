@@ -32,11 +32,10 @@ fn main() {
 
     let db = CardDatabase::with_test_cards();
 
-    let deck: Vec<CardId> = std::iter::repeat(CardId(1))
-        .take(17)
-        .chain(std::iter::repeat(CardId(10)).take(6))
-        .chain(std::iter::repeat(CardId(12)).take(4))
-        .chain(std::iter::repeat(CardId(20)).take(3))
+    let deck: Vec<CardId> = std::iter::repeat_n(CardId(1), 17)
+        .chain(std::iter::repeat_n(CardId(10), 6))
+        .chain(std::iter::repeat_n(CardId(12), 4))
+        .chain(std::iter::repeat_n(CardId(20), 3))
         .collect();
 
     let player_names: Vec<String> = (0..cli.players)
@@ -89,8 +88,12 @@ fn main() {
 
         let action = input::get_player_action(&state, priority_holder);
         match apply_action(&state, priority_holder, &action) {
-            Ok(new_state) => { state = new_state; }
-            Err(e) => { println!("  Error: {}", e); }
+            Ok(new_state) => {
+                state = new_state;
+            }
+            Err(e) => {
+                println!("  Error: {}", e);
+            }
         }
     }
 }

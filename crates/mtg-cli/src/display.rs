@@ -30,7 +30,9 @@ pub fn display_game_state(state: &GameState) {
             format_mana_pool(&player.mana_pool)
         );
 
-        let hand_cards: Vec<String> = player.hand.iter()
+        let hand_cards: Vec<String> = player
+            .hand
+            .iter()
             .filter_map(|&id| {
                 let obj = state.object(id)?;
                 let card = state.card(obj.card_id)?;
@@ -95,12 +97,24 @@ fn format_pt(card: &Card) -> String {
 
 fn format_mana_pool(pool: &mtg_types::mana::ManaPool) -> String {
     let mut parts = Vec::new();
-    if pool.white > 0 { parts.push(format!("{}W", pool.white)); }
-    if pool.blue > 0 { parts.push(format!("{}U", pool.blue)); }
-    if pool.black > 0 { parts.push(format!("{}B", pool.black)); }
-    if pool.red > 0 { parts.push(format!("{}R", pool.red)); }
-    if pool.green > 0 { parts.push(format!("{}G", pool.green)); }
-    if pool.colorless > 0 { parts.push(format!("{}C", pool.colorless)); }
+    if pool.white > 0 {
+        parts.push(format!("{}W", pool.white));
+    }
+    if pool.blue > 0 {
+        parts.push(format!("{}U", pool.blue));
+    }
+    if pool.black > 0 {
+        parts.push(format!("{}B", pool.black));
+    }
+    if pool.red > 0 {
+        parts.push(format!("{}R", pool.red));
+    }
+    if pool.green > 0 {
+        parts.push(format!("{}G", pool.green));
+    }
+    if pool.colorless > 0 {
+        parts.push(format!("{}C", pool.colorless));
+    }
     if parts.is_empty() {
         "empty".dimmed().to_string()
     } else {

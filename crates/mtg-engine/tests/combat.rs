@@ -19,24 +19,49 @@ fn game_with_battlefield(
     blocker_keywords: Vec<KeywordAbility>,
 ) -> (mtg_engine::game::GameState, GameObjectId, GameObjectId) {
     let attacker_card = Card {
-        id: CardId(100), name: "Attacker".to_string(),
+        id: CardId(100),
+        name: "Attacker".to_string(),
         mana_cost: ManaCost::parse("{1}{G}").unwrap(),
-        supertypes: vec![], card_types: vec![CardType::Creature], subtypes: vec![],
-        oracle_text: String::new(), power: Some(3), toughness: Some(3), loyalty: None,
-        color_identity: ColorSet::new(), keywords: attacker_keywords, abilities: vec![],
+        supertypes: vec![],
+        card_types: vec![CardType::Creature],
+        subtypes: vec![],
+        oracle_text: String::new(),
+        power: Some(3),
+        toughness: Some(3),
+        loyalty: None,
+        color_identity: ColorSet::new(),
+        keywords: attacker_keywords,
+        abilities: vec![],
     };
     let blocker_card = Card {
-        id: CardId(101), name: "Blocker".to_string(),
+        id: CardId(101),
+        name: "Blocker".to_string(),
         mana_cost: ManaCost::parse("{1}{W}").unwrap(),
-        supertypes: vec![], card_types: vec![CardType::Creature], subtypes: vec![],
-        oracle_text: String::new(), power: Some(2), toughness: Some(4), loyalty: None,
-        color_identity: ColorSet::new(), keywords: blocker_keywords, abilities: vec![],
+        supertypes: vec![],
+        card_types: vec![CardType::Creature],
+        subtypes: vec![],
+        oracle_text: String::new(),
+        power: Some(2),
+        toughness: Some(4),
+        loyalty: None,
+        color_identity: ColorSet::new(),
+        keywords: blocker_keywords,
+        abilities: vec![],
     };
     let filler = Card {
-        id: CardId(999), name: "Land".to_string(), mana_cost: ManaCost::new(),
-        supertypes: vec![], card_types: vec![CardType::Land], subtypes: vec![],
-        oracle_text: String::new(), power: None, toughness: None, loyalty: None,
-        color_identity: ColorSet::new(), keywords: vec![], abilities: vec![],
+        id: CardId(999),
+        name: "Land".to_string(),
+        mana_cost: ManaCost::new(),
+        supertypes: vec![],
+        card_types: vec![CardType::Land],
+        subtypes: vec![],
+        oracle_text: String::new(),
+        power: None,
+        toughness: None,
+        loyalty: None,
+        color_identity: ColorSet::new(),
+        keywords: vec![],
+        abilities: vec![],
     };
 
     let mut registry = HashMap::new();
@@ -47,7 +72,10 @@ fn game_with_battlefield(
     let deck = vec![CardId(999); 10];
     let config = GameConfig {
         format_rules: FormatRules::standard(),
-        players: vec![("Attacker".to_string(), deck.clone()), ("Defender".to_string(), deck)],
+        players: vec![
+            ("Attacker".to_string(), deck.clone()),
+            ("Defender".to_string(), deck),
+        ],
         commanders: vec![None, None],
         seed: 42,
     };
@@ -80,9 +108,11 @@ fn test_rule_702_19c_trample_excess_damage() {
     };
 
     let assignments = calculate_combat_damage(&state, &combat);
-    let player_damage: u32 = assignments.iter()
+    let player_damage: u32 = assignments
+        .iter()
         .filter(|a| matches!(a.target, DamageTarget::Player(_)))
-        .map(|a| a.amount).sum();
+        .map(|a| a.amount)
+        .sum();
     // 3 power vs 4 toughness blocker — no trample gets through
     assert_eq!(player_damage, 0);
 }
@@ -91,7 +121,8 @@ fn test_rule_702_19c_trample_excess_damage() {
 #[test]
 fn test_rule_702_2b_deathtouch_one_damage_lethal() {
     let (state, atk_id, blk_id) = game_with_battlefield(
-        vec![KeywordAbility::Deathtouch, KeywordAbility::Trample], vec![],
+        vec![KeywordAbility::Deathtouch, KeywordAbility::Trample],
+        vec![],
     );
 
     let combat = CombatState {
@@ -101,9 +132,11 @@ fn test_rule_702_2b_deathtouch_one_damage_lethal() {
     };
 
     let assignments = calculate_combat_damage(&state, &combat);
-    let player_damage: u32 = assignments.iter()
+    let player_damage: u32 = assignments
+        .iter()
         .filter(|a| matches!(a.target, DamageTarget::Player(_)))
-        .map(|a| a.amount).sum();
+        .map(|a| a.amount)
+        .sum();
     // Deathtouch + trample: 1 to blocker, 2 tramples
     assert_eq!(player_damage, 2);
 }
@@ -111,7 +144,8 @@ fn test_rule_702_2b_deathtouch_one_damage_lethal() {
 /// Rule 702.15: Lifelink — damage dealt causes controller to gain that much life.
 #[test]
 fn test_rule_702_15_lifelink_gains_life() {
-    let (mut state, atk_id, _blk_id) = game_with_battlefield(vec![KeywordAbility::Lifelink], vec![]);
+    let (mut state, atk_id, _blk_id) =
+        game_with_battlefield(vec![KeywordAbility::Lifelink], vec![]);
 
     let combat = CombatState {
         attackers: vec![(atk_id, AttackTarget::Player(PlayerId(1)))],

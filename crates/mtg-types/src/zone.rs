@@ -30,7 +30,15 @@ mod tests {
 
     #[test]
     fn test_zone_serde_roundtrip() {
-        let zones = [Zone::Library, Zone::Hand, Zone::Battlefield, Zone::Graveyard, Zone::Stack, Zone::Exile, Zone::Command];
+        let zones = [
+            Zone::Library,
+            Zone::Hand,
+            Zone::Battlefield,
+            Zone::Graveyard,
+            Zone::Stack,
+            Zone::Exile,
+            Zone::Command,
+        ];
         for zone in zones {
             let json = serde_json::to_string(&zone).unwrap();
             let back: Zone = serde_json::from_str(&json).unwrap();

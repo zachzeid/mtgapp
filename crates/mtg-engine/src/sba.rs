@@ -1,4 +1,3 @@
-use mtg_types::card::CardType;
 use mtg_types::object::{CounterType, GameObjectId};
 use mtg_types::player::PlayerId;
 use mtg_types::zone::Zone;
@@ -33,16 +32,26 @@ pub fn check_state_based_actions(state: &GameState) -> Vec<StateBasedAction> {
             continue;
         }
         if player.life <= 0 {
-            actions.push(StateBasedAction::PlayerLoses(player.id, SbaReason::ZeroOrLessLife));
+            actions.push(StateBasedAction::PlayerLoses(
+                player.id,
+                SbaReason::ZeroOrLessLife,
+            ));
         }
         if player.poison_counters >= 10 {
-            actions.push(StateBasedAction::PlayerLoses(player.id, SbaReason::TenPoisonCounters));
+            actions.push(StateBasedAction::PlayerLoses(
+                player.id,
+                SbaReason::TenPoisonCounters,
+            ));
         }
     }
 
     for &obj_id in &state.battlefield {
-        let Some(obj) = state.objects.get(&obj_id) else { continue };
-        let Some(card) = state.card_registry.get(&obj.card_id) else { continue };
+        let Some(obj) = state.objects.get(&obj_id) else {
+            continue;
+        };
+        let Some(card) = state.card_registry.get(&obj.card_id) else {
+            continue;
+        };
 
         if !card.is_creature() {
             continue;
@@ -54,18 +63,26 @@ pub fn check_state_based_actions(state: &GameState) -> Vec<StateBasedAction> {
         let effective_toughness = base_toughness + counter_bonus + obj.toughness_modifier;
 
         if effective_toughness <= 0 {
-            actions.push(StateBasedAction::CreatureDies(obj_id, SbaReason::ZeroOrLessToughness));
+            actions.push(StateBasedAction::CreatureDies(
+                obj_id,
+                SbaReason::ZeroOrLessToughness,
+            ));
             continue;
         }
 
         if obj.damage_marked >= effective_toughness as u32 {
-            actions.push(StateBasedAction::CreatureDies(obj_id, SbaReason::LethalDamage));
+            actions.push(StateBasedAction::CreatureDies(
+                obj_id,
+                SbaReason::LethalDamage,
+            ));
         }
     }
 
     // Counter cancellation
     for &obj_id in &state.battlefield {
-        let Some(obj) = state.objects.get(&obj_id) else { continue };
+        let Some(obj) = state.objects.get(&obj_id) else {
+            continue;
+        };
         let plus = obj.counter_count(CounterType::PlusOnePlusOne);
         let minus = obj.counter_count(CounterType::MinusOneMinusOne);
         if plus > 0 && minus > 0 {
@@ -91,8 +108,12 @@ fn check_legendary_rule(state: &GameState, actions: &mut Vec<StateBasedAction>) 
         std::collections::HashMap::new();
 
     for &obj_id in &state.battlefield {
-        let Some(obj) = state.objects.get(&obj_id) else { continue };
-        let Some(card) = state.card_registry.get(&obj.card_id) else { continue };
+        let Some(obj) = state.objects.get(&obj_id) else {
+            continue;
+        };
+        let Some(card) = state.card_registry.get(&obj.card_id) else {
+            continue;
+        };
         if card.is_legendary() {
             legendary_groups
                 .entry((obj.controller, card.name.clone()))
@@ -122,7 +143,7 @@ pub fn cancel_counters(state: &mut GameState, obj_id: GameObjectId) {
 mod tests {
     use super::*;
     use crate::game::{new_game, GameConfig};
-    use mtg_types::card::{Card, CardId, CardType, Supertype};
+    use mtg_types::card::{Card, CardId, CardType};
     use mtg_types::color::ColorSet;
     use mtg_types::format::FormatRules;
     use mtg_types::mana::ManaCost;
@@ -151,7 +172,10 @@ mod tests {
         let deck = vec![CardId(1); 10];
         let config = GameConfig {
             format_rules: FormatRules::standard(),
-            players: vec![("Alice".to_string(), deck.clone()), ("Bob".to_string(), deck)],
+            players: vec![
+                ("Alice".to_string(), deck.clone()),
+                ("Bob".to_string(), deck),
+            ],
             commanders: vec![None, None],
             seed: 42,
         };
@@ -163,7 +187,10 @@ mod tests {
         let mut state = test_game_with_creatures();
         state.players[0].life = 0;
         let sbas = check_state_based_actions(&state);
-        assert!(sbas.iter().any(|s| matches!(s, StateBasedAction::PlayerLoses(PlayerId(0), SbaReason::ZeroOrLessLife))));
+        assert!(sbas.iter().any(|s| matches!(
+            s,
+            StateBasedAction::PlayerLoses(PlayerId(0), SbaReason::ZeroOrLessLife)
+        )));
     }
 
     #[test]
@@ -171,7 +198,10 @@ mod tests {
         let mut state = test_game_with_creatures();
         state.players[0].poison_counters = 10;
         let sbas = check_state_based_actions(&state);
-        assert!(sbas.iter().any(|s| matches!(s, StateBasedAction::PlayerLoses(PlayerId(0), SbaReason::TenPoisonCounters))));
+        assert!(sbas.iter().any(|s| matches!(
+            s,
+            StateBasedAction::PlayerLoses(PlayerId(0), SbaReason::TenPoisonCounters)
+        )));
     }
 
     #[test]
@@ -211,7 +241,9 @@ mod tests {
         state.battlefield.push(obj_id);
 
         let sbas = check_state_based_actions(&state);
-        assert!(sbas.iter().any(|s| matches!(s, StateBasedAction::CountersCancelOut(id) if *id == obj_id)));
+        assert!(sbas
+            .iter()
+            .any(|s| matches!(s, StateBasedAction::CountersCancelOut(id) if *id == obj_id)));
 
         cancel_counters(&mut state, obj_id);
         let obj = state.objects.get(&obj_id).unwrap();

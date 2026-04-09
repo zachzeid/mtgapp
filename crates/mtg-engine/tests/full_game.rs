@@ -14,11 +14,14 @@ use mtg_types::player::PlayerId;
 #[test]
 fn test_basic_game_flow() {
     let db = CardDatabase::with_test_cards();
-    let deck: Vec<CardId> = std::iter::repeat(CardId(1)).take(20).collect();
+    let deck: Vec<CardId> = std::iter::repeat_n(CardId(1), 20).collect();
 
     let config = GameConfig {
         format_rules: FormatRules::standard(),
-        players: vec![("Alice".to_string(), deck.clone()), ("Bob".to_string(), deck)],
+        players: vec![
+            ("Alice".to_string(), deck.clone()),
+            ("Bob".to_string(), deck),
+        ],
         commanders: vec![None, None],
         seed: 42,
     };
@@ -31,7 +34,10 @@ fn test_basic_game_flow() {
     assert_eq!(state.players[1].hand.len(), 7);
     assert_eq!(state.players[0].library.len(), 13);
 
-    state.turn_phase = TurnPhase { phase: Phase::PreCombatMain, step: Step::Main };
+    state.turn_phase = TurnPhase {
+        phase: Phase::PreCombatMain,
+        step: Step::Main,
+    };
     give_priority_to_active_player(&mut state);
 
     // Alice plays a land
@@ -69,18 +75,24 @@ fn test_basic_game_flow() {
 #[test]
 fn test_concession_ends_game() {
     let db = CardDatabase::with_test_cards();
-    let deck: Vec<CardId> = std::iter::repeat(CardId(1)).take(10).collect();
+    let deck: Vec<CardId> = std::iter::repeat_n(CardId(1), 10).collect();
 
     let config = GameConfig {
         format_rules: FormatRules::standard(),
-        players: vec![("Alice".to_string(), deck.clone()), ("Bob".to_string(), deck)],
+        players: vec![
+            ("Alice".to_string(), deck.clone()),
+            ("Bob".to_string(), deck),
+        ],
         commanders: vec![None, None],
         seed: 42,
     };
 
     let registry = db.into_registry();
     let mut state = new_game(config, registry);
-    state.turn_phase = TurnPhase { phase: Phase::PreCombatMain, step: Step::Main };
+    state.turn_phase = TurnPhase {
+        phase: Phase::PreCombatMain,
+        step: Step::Main,
+    };
     give_priority_to_active_player(&mut state);
 
     let state = apply_action(&state, PlayerId(1), &Action::Concede).unwrap();
@@ -91,11 +103,14 @@ fn test_concession_ends_game() {
 #[test]
 fn test_state_serialization_roundtrip() {
     let db = CardDatabase::with_test_cards();
-    let deck: Vec<CardId> = std::iter::repeat(CardId(1)).take(10).collect();
+    let deck: Vec<CardId> = std::iter::repeat_n(CardId(1), 10).collect();
 
     let config = GameConfig {
         format_rules: FormatRules::standard(),
-        players: vec![("Alice".to_string(), deck.clone()), ("Bob".to_string(), deck)],
+        players: vec![
+            ("Alice".to_string(), deck.clone()),
+            ("Bob".to_string(), deck),
+        ],
         commanders: vec![None, None],
         seed: 42,
     };

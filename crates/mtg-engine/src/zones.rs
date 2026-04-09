@@ -146,7 +146,10 @@ mod tests {
         let deck = vec![CardId(1); 10];
         let config = GameConfig {
             format_rules: FormatRules::standard(),
-            players: vec![("Alice".to_string(), deck.clone()), ("Bob".to_string(), deck)],
+            players: vec![
+                ("Alice".to_string(), deck.clone()),
+                ("Bob".to_string(), deck),
+            ],
             commanders: vec![None, None],
             seed: 42,
         };
@@ -159,8 +162,8 @@ mod tests {
         let old_id = state.players[0].library[0];
         let new_id = move_object(&mut state, old_id, Zone::Hand).unwrap();
         assert_ne!(old_id, new_id);
-        assert!(state.objects.get(&old_id).is_none());
-        assert!(state.objects.get(&new_id).is_some());
+        assert!(!state.objects.contains_key(&old_id));
+        assert!(state.objects.contains_key(&new_id));
         assert_eq!(state.objects.get(&new_id).unwrap().zone, Zone::Hand);
         assert!(state.players[0].hand.contains(&new_id));
     }

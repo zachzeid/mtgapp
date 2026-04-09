@@ -59,11 +59,17 @@ impl TurnPhase {
             (Phase::Ending, Step::Cleanup) => return None,
             _ => return None,
         };
-        Some(TurnPhase { phase: next.0, step: next.1 })
+        Some(TurnPhase {
+            phase: next.0,
+            step: next.1,
+        })
     }
 
     pub fn beginning_of_turn() -> Self {
-        TurnPhase { phase: Phase::Beginning, step: Step::Untap }
+        TurnPhase {
+            phase: Phase::Beginning,
+            step: Step::Untap,
+        }
     }
 }
 
@@ -95,7 +101,11 @@ mod tests {
             if let Some(next) = current.next() {
                 current = next;
             } else {
-                assert_eq!(i, expected_steps.len() - 1, "turn ended too early at step {i}");
+                assert_eq!(
+                    i,
+                    expected_steps.len() - 1,
+                    "turn ended too early at step {i}"
+                );
             }
         }
     }

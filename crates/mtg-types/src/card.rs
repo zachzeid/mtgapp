@@ -65,7 +65,10 @@ impl Card {
     }
 
     pub fn has_flash(&self) -> bool {
-        self.is_instant() || self.keywords.contains(&crate::ability::KeywordAbility::Flash)
+        self.is_instant()
+            || self
+                .keywords
+                .contains(&crate::ability::KeywordAbility::Flash)
     }
 }
 

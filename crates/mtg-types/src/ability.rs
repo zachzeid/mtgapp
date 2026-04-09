@@ -126,7 +126,12 @@ mod tests {
 
     #[test]
     fn test_keyword_serde_roundtrip() {
-        for kw in [KeywordAbility::Flying, KeywordAbility::Trample, KeywordAbility::Deathtouch, KeywordAbility::Haste] {
+        for kw in [
+            KeywordAbility::Flying,
+            KeywordAbility::Trample,
+            KeywordAbility::Deathtouch,
+            KeywordAbility::Haste,
+        ] {
             let json = serde_json::to_string(&kw).unwrap();
             let back: KeywordAbility = serde_json::from_str(&json).unwrap();
             assert_eq!(kw, back);

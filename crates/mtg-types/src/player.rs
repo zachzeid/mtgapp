@@ -50,7 +50,8 @@ impl Player {
     }
 
     pub fn remaining_land_plays(&self) -> u32 {
-        self.max_land_plays.saturating_sub(self.lands_played_this_turn)
+        self.max_land_plays
+            .saturating_sub(self.lands_played_this_turn)
     }
 }
 

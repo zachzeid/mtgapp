@@ -41,7 +41,7 @@ pub struct GameState {
     pub exile: Vec<GameObjectId>,
     pub command_zone: Vec<GameObjectId>,
     pub next_object_id: u64,
-    #[serde(skip)]
+    #[serde(skip, default = "default_rng")]
     pub rng: ChaCha8Rng,
     pub rng_seed: u64,
     pub rng_ops: u64,
@@ -105,6 +105,10 @@ impl GameState {
     }
 }
 
+fn default_rng() -> ChaCha8Rng {
+    ChaCha8Rng::seed_from_u64(0)
+}
+
 pub fn new_game(config: GameConfig, card_registry: HashMap<CardId, Card>) -> GameState {
     let mut rng = ChaCha8Rng::seed_from_u64(config.seed);
     let mut next_object_id: u64 = 1;
@@ -126,7 +130,7 @@ pub fn new_game(config: GameConfig, card_registry: HashMap<CardId, Card>) -> Gam
             let obj_id = GameObjectId(next_object_id);
             next_object_id += 1;
 
-            let is_commander = player.commander.map_or(false, |cmd_id| cmd_id == card_id);
+            let is_commander = player.commander == Some(card_id);
             let zone = if is_commander {
                 mtg_types::zone::Zone::Command
             } else {

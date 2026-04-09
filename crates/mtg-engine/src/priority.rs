@@ -1,7 +1,4 @@
-use mtg_types::player::PlayerId;
-
 use crate::game::{GameState, PriorityState};
-use crate::turn::Step;
 
 pub fn give_priority_to_active_player(state: &mut GameState) {
     let active = state.turn_order[state.active_player_index];
@@ -15,14 +12,21 @@ pub fn pass_priority(state: &mut GameState) -> bool {
     let alive = state.alive_players();
     let num_alive = alive.len() as u8;
 
-    if let Some(ref mut priority) = state.priority {
-        priority.consecutive_passes += 1;
-
-        if priority.consecutive_passes >= num_alive {
-            return true;
+    // Extract current holder and increment passes
+    let current_holder = match state.priority {
+        Some(ref mut priority) => {
+            priority.consecutive_passes += 1;
+            if priority.consecutive_passes >= num_alive {
+                return true;
+            }
+            priority.holder
         }
+        None => return false,
+    };
 
-        if let Some(next) = state.next_player_after(priority.holder) {
+    // Now state.priority is no longer mutably borrowed, safe to call next_player_after
+    if let Some(next) = state.next_player_after(current_holder) {
+        if let Some(ref mut priority) = state.priority {
             priority.holder = next;
         }
     }
@@ -84,10 +88,12 @@ pub fn start_next_turn(state: &mut GameState) {
 mod tests {
     use super::*;
     use crate::game::{new_game, GameConfig};
+    use crate::turn::Step;
     use mtg_types::card::{Card, CardId, CardType, Supertype};
     use mtg_types::color::ColorSet;
     use mtg_types::format::FormatRules;
     use mtg_types::mana::ManaCost;
+    use mtg_types::player::PlayerId;
     use std::collections::HashMap;
 
     fn test_game() -> GameState {

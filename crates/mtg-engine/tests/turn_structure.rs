@@ -13,10 +13,13 @@ use mtg_types::player::PlayerId;
 
 fn setup_standard_game() -> mtg_engine::game::GameState {
     let db = CardDatabase::with_test_cards();
-    let deck: Vec<CardId> = std::iter::repeat(CardId(1)).take(20).collect();
+    let deck: Vec<CardId> = std::iter::repeat_n(CardId(1), 20).collect();
     let config = GameConfig {
         format_rules: FormatRules::standard(),
-        players: vec![("Alice".to_string(), deck.clone()), ("Bob".to_string(), deck)],
+        players: vec![
+            ("Alice".to_string(), deck.clone()),
+            ("Bob".to_string(), deck),
+        ],
         commanders: vec![None, None],
         seed: 42,
     };
@@ -30,7 +33,10 @@ fn setup_standard_game() -> mtg_engine::game::GameState {
 #[test]
 fn test_rule_500_1_turn_has_all_phases() {
     let mut state = setup_standard_game();
-    state.turn_phase = TurnPhase { phase: Phase::PreCombatMain, step: Step::Main };
+    state.turn_phase = TurnPhase {
+        phase: Phase::PreCombatMain,
+        step: Step::Main,
+    };
     give_priority_to_active_player(&mut state);
 
     let state = apply_action(&state, PlayerId(0), &Action::PassPriority).unwrap();
@@ -43,7 +49,10 @@ fn test_rule_500_1_turn_has_all_phases() {
 #[test]
 fn test_rule_505_1_only_active_player_plays_lands() {
     let mut state = setup_standard_game();
-    state.turn_phase = TurnPhase { phase: Phase::PreCombatMain, step: Step::Main };
+    state.turn_phase = TurnPhase {
+        phase: Phase::PreCombatMain,
+        step: Step::Main,
+    };
     give_priority_to_active_player(&mut state);
 
     let bob_hand = state.players[1].hand[0];
@@ -55,7 +64,10 @@ fn test_rule_505_1_only_active_player_plays_lands() {
 #[test]
 fn test_rule_305_1_one_land_per_turn() {
     let mut state = setup_standard_game();
-    state.turn_phase = TurnPhase { phase: Phase::PreCombatMain, step: Step::Main };
+    state.turn_phase = TurnPhase {
+        phase: Phase::PreCombatMain,
+        step: Step::Main,
+    };
     give_priority_to_active_player(&mut state);
 
     let land1 = state.players[0].hand[0];
