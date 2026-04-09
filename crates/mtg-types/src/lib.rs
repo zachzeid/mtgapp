@@ -1,4 +1,13 @@
 // MTG Types — Layer 0: Pure data types, zero internal dependencies.
 
+pub mod ability;
+pub mod action;
+pub mod card;
 pub mod color;
+pub mod effect;
+pub mod error;
+pub mod format;
 pub mod mana;
+pub mod object;
+pub mod player;
+pub mod zone;
