@@ -36,7 +36,10 @@ pub struct GameState {
     pub turn_phase: TurnPhase,
     pub turn_number: u32,
     pub priority: Option<PriorityState>,
-    pub stack: Vec<GameObjectId>,
+    pub stack: Vec<mtg_types::stack::StackItem>,
+    pub pending_events: Vec<mtg_types::event::GameEvent>,
+    pub prompt: Option<mtg_types::prompt::EnginePrompt>,
+    pub next_stack_item_id: u64,
     pub battlefield: Vec<GameObjectId>,
     pub exile: Vec<GameObjectId>,
     pub command_zone: Vec<GameObjectId>,
@@ -84,6 +87,16 @@ impl GameState {
         let id = GameObjectId(self.next_object_id);
         self.next_object_id += 1;
         id
+    }
+
+    pub fn new_stack_item_id(&mut self) -> mtg_types::stack::StackItemId {
+        let id = mtg_types::stack::StackItemId(self.next_stack_item_id);
+        self.next_stack_item_id += 1;
+        id
+    }
+
+    pub fn has_prompt(&self) -> bool {
+        self.prompt.is_some()
     }
 
     pub fn alive_players(&self) -> Vec<PlayerId> {
@@ -163,6 +176,9 @@ pub fn new_game(config: GameConfig, card_registry: HashMap<CardId, Card>) -> Gam
         turn_number: 1,
         priority: None,
         stack: vec![],
+        pending_events: vec![],
+        prompt: None,
+        next_stack_item_id: 1,
         battlefield: vec![],
         exile: vec![],
         command_zone,

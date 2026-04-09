@@ -68,12 +68,25 @@ pub fn display_game_state(state: &GameState) {
 
     if !state.stack.is_empty() {
         println!("\n  {}", "─ Stack ─".bright_magenta());
-        for (i, &obj_id) in state.stack.iter().rev().enumerate() {
-            if let Some(obj) = state.object(obj_id) {
-                if let Some(card) = state.card(obj.card_id) {
-                    println!("    {}. {}", i + 1, card.name);
+        for (i, item) in state.stack.iter().rev().enumerate() {
+            let source_name = state
+                .object(item.source)
+                .and_then(|obj| state.card(obj.card_id))
+                .map(|c| c.name.clone())
+                .unwrap_or_else(|| "Unknown".to_string());
+            let desc = match &item.kind {
+                mtg_types::stack::StackItemKind::Spell { .. } => {
+                    format!("{} (spell)", source_name)
                 }
-            }
+                mtg_types::stack::StackItemKind::ActivatedAbility { .. } => {
+                    format!("{} (activated ability)", source_name)
+                }
+                mtg_types::stack::StackItemKind::TriggeredAbility { .. } => {
+                    format!("{} (triggered ability)", source_name)
+                }
+            };
+            let controller = state.player(item.controller).name.clone();
+            println!("    {}. {} — {}", i + 1, desc, controller);
         }
     }
     println!();

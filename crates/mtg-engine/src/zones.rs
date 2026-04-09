@@ -61,7 +61,7 @@ fn remove_from_zone_tracking(state: &mut GameState, id: GameObjectId, zone: Zone
             state.battlefield.retain(|&oid| oid != id);
         }
         Zone::Stack => {
-            state.stack.retain(|&oid| oid != id);
+            state.stack.retain(|item| item.source != id);
         }
         Zone::Exile => {
             state.exile.retain(|&oid| oid != id);
@@ -87,7 +87,8 @@ fn add_to_zone_tracking(state: &mut GameState, id: GameObjectId, zone: Zone, own
             state.battlefield.push(id);
         }
         Zone::Stack => {
-            state.stack.push(id);
+            // Stack items are managed via StackItem, not raw GameObjectId;
+            // callers that move objects to the stack must create StackItems directly.
         }
         Zone::Exile => {
             state.exile.push(id);
