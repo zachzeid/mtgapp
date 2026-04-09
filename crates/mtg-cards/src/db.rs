@@ -303,6 +303,72 @@ impl CardDatabase {
             })],
         });
 
+        // === Creatures with Triggered Abilities ===
+        db.insert(Card {
+            id: CardId(50),
+            name: "Elvish Visionary".to_string(),
+            mana_cost: ManaCost::parse("{1}{G}").unwrap(),
+            supertypes: vec![],
+            card_types: vec![CardType::Creature],
+            subtypes: vec!["Elf".to_string(), "Shaman".to_string()],
+            oracle_text: "When Elvish Visionary enters the battlefield, draw a card.".to_string(),
+            power: Some(1),
+            toughness: Some(1),
+            loyalty: None,
+            color_identity: ColorSet::from_colors(&[Color::Green]),
+            keywords: vec![],
+            abilities: vec![AbilityDef::Triggered(
+                mtg_types::ability::TriggeredAbility {
+                    trigger: mtg_types::ability::TriggerCondition::EntersBattlefield(
+                        mtg_types::ability::CardFilter {
+                            card_type: None,
+                            color: None,
+                            controller: None,
+                            min_power: None,
+                            max_cmc: None,
+                        },
+                    ),
+                    effect: Effect::DrawCards {
+                        player: PlayerRef::Controller,
+                        count: 1,
+                    },
+                    target: None,
+                },
+            )],
+        });
+
+        db.insert(Card {
+            id: CardId(51),
+            name: "Doomed Traveler".to_string(),
+            mana_cost: ManaCost::parse("{W}").unwrap(),
+            supertypes: vec![],
+            card_types: vec![CardType::Creature],
+            subtypes: vec!["Human".to_string(), "Soldier".to_string()],
+            oracle_text:
+                "When Doomed Traveler dies, create a 1/1 white Spirit creature token with flying."
+                    .to_string(),
+            power: Some(1),
+            toughness: Some(1),
+            loyalty: None,
+            color_identity: ColorSet::from_colors(&[Color::White]),
+            keywords: vec![],
+            abilities: vec![AbilityDef::Triggered(
+                mtg_types::ability::TriggeredAbility {
+                    trigger: mtg_types::ability::TriggerCondition::Dies(
+                        mtg_types::ability::CardFilter {
+                            card_type: None,
+                            color: None,
+                            controller: None,
+                            min_power: None,
+                            max_cmc: None,
+                        },
+                    ),
+                    effect: Effect::NoEffect, // CreateToken not yet implemented
+                    target: None,
+                },
+            )],
+        });
+
         db.next_id = 100;
         db
     }
