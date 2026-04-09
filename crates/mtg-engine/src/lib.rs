@@ -1,5 +1,7 @@
 // MTG Engine — Layer 1: Game logic, depends on mtg-types only.
 
+pub mod action;
+pub mod combat;
 pub mod game;
 pub mod mana;
 pub mod priority;
