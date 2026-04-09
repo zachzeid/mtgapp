@@ -14,3 +14,4 @@ rand_chacha = { workspace = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
+mtg-cards = { path = "../mtg-cards" }
