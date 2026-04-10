@@ -13,5 +13,6 @@ pub mod mana;
 pub mod object;
 pub mod player;
 pub mod prompt;
+pub mod replacement;
 pub mod stack;
 pub mod zone;

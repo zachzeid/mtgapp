@@ -4,6 +4,7 @@ use crate::ability::{TargetSpec, TriggerCondition};
 use crate::effect::Effect;
 use crate::object::GameObjectId;
 use crate::player::PlayerId;
+use crate::zone::Zone;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingTrigger {
@@ -30,6 +31,11 @@ pub enum PromptKind {
     LegendaryChoice {
         name: String,
         options: Vec<GameObjectId>,
+    },
+    CommanderZoneChoice {
+        commander_name: String,
+        commander_obj_id: GameObjectId,
+        original_destination: Zone,
     },
 }
 
