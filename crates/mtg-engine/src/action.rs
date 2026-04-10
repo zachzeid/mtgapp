@@ -170,6 +170,7 @@ fn handle_play_land(
     let new_id = zones::move_object(state, obj_id, Zone::Battlefield)?;
     state.players[player_id.0 as usize].lands_played_this_turn += 1;
     crate::effects::register_static_effects(state, new_id);
+    crate::replacement::apply_etb_modifications(state, new_id);
 
     // Emit ETB event for the land
     state
@@ -236,6 +237,27 @@ fn handle_make_choice(
         mtg_types::prompt::PromptKind::ChooseTargets { .. } => {
             // Will be fully implemented with trigger system
             state.prompt = None;
+            Ok(())
+        }
+        mtg_types::prompt::PromptKind::CommanderZoneChoice {
+            commander_obj_id,
+            original_destination,
+            ..
+        } => {
+            let obj_id = *commander_obj_id;
+            let orig_dest = *original_destination;
+            state.prompt = None;
+            // ChooseYesNo(true) = go to command zone; ChooseYesNo(false) = proceed normally
+            match choice {
+                Choice::ChooseYesNo(true) => {
+                    // Commander goes to command zone instead
+                    let _ = zones::move_object(state, obj_id, mtg_types::zone::Zone::Command);
+                }
+                _ => {
+                    // Proceed with original destination
+                    let _ = zones::move_object(state, obj_id, orig_dest);
+                }
+            }
             Ok(())
         }
     }

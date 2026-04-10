@@ -279,6 +279,7 @@ pub fn resolve_top_of_stack(state: &mut GameState) -> Result<(), GameError> {
                     if state.objects.contains_key(&obj_id) {
                         let new_id = crate::zones::move_object(state, obj_id, Zone::Battlefield)?;
                         crate::effects::register_static_effects(state, new_id);
+                        crate::replacement::apply_etb_modifications(state, new_id);
                         state
                             .pending_events
                             .push(GameEvent::ObjectEnteredBattlefield {

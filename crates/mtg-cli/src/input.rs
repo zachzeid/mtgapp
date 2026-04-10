@@ -143,5 +143,29 @@ fn handle_prompt(state: &GameState, prompt: &mtg_types::prompt::EnginePrompt) ->
             // Auto-skip for now
             Action::MakeChoice(Choice::ChooseTargets(vec![]))
         }
+        PromptKind::CommanderZoneChoice {
+            commander_name,
+            original_destination,
+            ..
+        } => {
+            println!(
+                "  {} — {} would go to {:?}.",
+                state.player(prompt.player).name,
+                commander_name,
+                original_destination
+            );
+            println!("  Send to command zone instead? (y/n)");
+            loop {
+                print!("  > ");
+                io::stdout().flush().unwrap();
+                let mut input = String::new();
+                io::stdin().read_line(&mut input).unwrap();
+                match input.trim().to_lowercase().as_str() {
+                    "y" | "yes" => return Action::MakeChoice(Choice::ChooseYesNo(true)),
+                    "n" | "no" => return Action::MakeChoice(Choice::ChooseYesNo(false)),
+                    _ => println!("  Please enter y or n."),
+                }
+            }
+        }
     }
 }

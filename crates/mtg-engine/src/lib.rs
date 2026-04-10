@@ -6,6 +6,7 @@ pub mod effects;
 pub mod game;
 pub mod mana;
 pub mod priority;
+pub mod replacement;
 pub mod resolve;
 pub mod sba;
 pub mod stack;

@@ -16,6 +16,35 @@ pub fn move_object(
         .ok_or(GameError::ObjectNotFound(old_id))?
         .clone();
 
+    // Check replacement effects for this zone transition
+    let final_destination =
+        match crate::replacement::check_zone_replacement(state, old_id, destination) {
+            mtg_types::replacement::ZoneReplacementResult::Proceed(dest) => dest,
+            mtg_types::replacement::ZoneReplacementResult::NeedsPrompt {
+                obj_id,
+                original_destination,
+            } => {
+                // Set prompt for commander zone choice
+                if let Some(obj) = state.objects.get(&obj_id) {
+                    let card_name = state
+                        .card_registry
+                        .get(&obj.card_id)
+                        .map(|c| c.name.clone())
+                        .unwrap_or_else(|| "Unknown".to_string());
+                    state.prompt = Some(mtg_types::prompt::EnginePrompt {
+                        player: obj.owner,
+                        kind: mtg_types::prompt::PromptKind::CommanderZoneChoice {
+                            commander_name: card_name,
+                            commander_obj_id: obj_id,
+                            original_destination,
+                        },
+                    });
+                }
+                // For now, proceed with original destination — the prompt will be resolved later
+                destination
+            }
+        };
+
     let source = old_obj.zone;
     remove_from_zone_tracking(state, old_id, source);
 
@@ -24,10 +53,10 @@ pub fn move_object(
     }
 
     let new_id = state.new_object_id();
-    let mut new_obj = GameObject::new(new_id, old_obj.card_id, old_obj.owner, destination);
+    let mut new_obj = GameObject::new(new_id, old_obj.card_id, old_obj.owner, final_destination);
     new_obj.controller = old_obj.controller;
 
-    if destination == Zone::Battlefield {
+    if final_destination == Zone::Battlefield {
         new_obj.summoning_sick = true;
         new_obj.tapped = false;
         new_obj.damage_marked = 0;
@@ -36,7 +65,7 @@ pub fn move_object(
     new_obj.times_cast_from_command = old_obj.times_cast_from_command;
     new_obj.is_token = old_obj.is_token;
 
-    add_to_zone_tracking(state, new_id, destination, old_obj.owner);
+    add_to_zone_tracking(state, new_id, final_destination, old_obj.owner);
 
     state.objects.remove(&old_id);
     state.objects.insert(new_id, new_obj);
