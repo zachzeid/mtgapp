@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 
-use mtg_types::ability::{AbilityDef, ActivatedAbility, KeywordAbility, TargetSpec};
+use mtg_types::ability::{
+    AbilityDef, ActivatedAbility, ControllerFilter, KeywordAbility, StaticAbility, TargetSpec,
+};
 use mtg_types::card::{Card, CardId, CardType, Supertype};
 use mtg_types::color::{Color, ColorSet};
 use mtg_types::effect::{DamageAmount, Duration, Effect, PlayerRef, TargetRef};
@@ -367,6 +369,111 @@ impl CardDatabase {
                     target: None,
                 },
             )],
+        });
+
+        // === Continuous Effect Test Cards ===
+
+        // Glorious Anthem (CardId 60) — "Creatures you control get +1/+1."
+        db.insert(Card {
+            id: CardId(60),
+            name: "Glorious Anthem".to_string(),
+            mana_cost: ManaCost::parse("{1}{W}{W}").unwrap(),
+            supertypes: vec![],
+            card_types: vec![CardType::Enchantment],
+            subtypes: vec![],
+            oracle_text: "Creatures you control get +1/+1.".to_string(),
+            power: None,
+            toughness: None,
+            loyalty: None,
+            color_identity: ColorSet::from_colors(&[Color::White]),
+            keywords: vec![],
+            abilities: vec![AbilityDef::Static(StaticAbility {
+                effect: Effect::Pump {
+                    target: TargetRef::Each(mtg_types::ability::CardFilter {
+                        card_type: Some(CardType::Creature),
+                        color: None,
+                        controller: Some(ControllerFilter::You),
+                        min_power: None,
+                        max_cmc: None,
+                    }),
+                    power: 1,
+                    toughness: 1,
+                    duration: Duration::Permanent,
+                },
+                condition: None,
+            })],
+        });
+
+        // Humility (CardId 61) — "All creatures lose all abilities and are 0/1."
+        db.insert(Card {
+            id: CardId(61),
+            name: "Humility".to_string(),
+            mana_cost: ManaCost::parse("{2}{W}{W}").unwrap(),
+            supertypes: vec![],
+            card_types: vec![CardType::Enchantment],
+            subtypes: vec![],
+            oracle_text: "All creatures lose all abilities and are 0/1.".to_string(),
+            power: None,
+            toughness: None,
+            loyalty: None,
+            color_identity: ColorSet::from_colors(&[Color::White]),
+            keywords: vec![],
+            abilities: vec![],
+        });
+
+        // Battlegrowth (CardId 62) — "Put a +1/+1 counter on target creature."
+        db.insert(Card {
+            id: CardId(62),
+            name: "Battlegrowth".to_string(),
+            mana_cost: ManaCost::parse("{G}").unwrap(),
+            supertypes: vec![],
+            card_types: vec![CardType::Instant],
+            subtypes: vec![],
+            oracle_text: "Put a +1/+1 counter on target creature.".to_string(),
+            power: None,
+            toughness: None,
+            loyalty: None,
+            color_identity: ColorSet::from_colors(&[Color::Green]),
+            keywords: vec![],
+            abilities: vec![AbilityDef::Activated(ActivatedAbility {
+                mana_cost: ManaCost::new(),
+                tap_cost: false,
+                additional_costs: vec![],
+                effect: Effect::PutCounters {
+                    target: TargetRef::Chosen(0),
+                    counter_type: mtg_types::object::CounterType::PlusOnePlusOne,
+                    count: 1,
+                },
+                target: Some(TargetSpec::Creature),
+            })],
+        });
+
+        // Archetype of Courage (CardId 63)
+        db.insert(simple_creature(
+            63,
+            "Archetype of Courage",
+            "{1}{W}{W}",
+            2,
+            2,
+            &[Color::White],
+            vec![KeywordAbility::FirstStrike],
+        ));
+
+        // Control Magic (CardId 64) — Enchantment Aura
+        db.insert(Card {
+            id: CardId(64),
+            name: "Control Magic".to_string(),
+            mana_cost: ManaCost::parse("{2}{U}{U}").unwrap(),
+            supertypes: vec![],
+            card_types: vec![CardType::Enchantment],
+            subtypes: vec!["Aura".to_string()],
+            oracle_text: "Enchant creature. You control enchanted creature.".to_string(),
+            power: None,
+            toughness: None,
+            loyalty: None,
+            color_identity: ColorSet::from_colors(&[Color::Blue]),
+            keywords: vec![],
+            abilities: vec![],
         });
 
         db.next_id = 100;
