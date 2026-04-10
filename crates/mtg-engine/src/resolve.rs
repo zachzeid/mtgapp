@@ -95,8 +95,35 @@ pub fn resolve_effect(
             toughness,
             duration,
         } => {
-            // Temporary no-op — will be replaced with ContinuousEffect creation in Task 4
-            let _ = (target, power, toughness, duration);
+            let resolved_targets = resolve_target_ref(state, ctx, targets, target)?;
+            let dur = match duration {
+                mtg_types::effect::Duration::EndOfTurn => {
+                    mtg_types::continuous::EffectDuration::EndOfTurn
+                }
+                mtg_types::effect::Duration::UntilEndOfNextTurn => {
+                    mtg_types::continuous::EffectDuration::EndOfTurn
+                }
+                mtg_types::effect::Duration::Permanent => {
+                    mtg_types::continuous::EffectDuration::Permanent
+                }
+            };
+            for t in resolved_targets {
+                if let Target::Object(obj_id) = t {
+                    let ts = state.next_timestamp();
+                    state.continuous_effects.push(
+                        mtg_types::continuous::ContinuousEffect {
+                            source: ctx.source,
+                            effect_type: mtg_types::continuous::ContinuousEffectType::ModifyPT {
+                                target: mtg_types::continuous::EffectTarget::Specific(obj_id),
+                                power: *power,
+                                toughness: *toughness,
+                            },
+                            timestamp: ts,
+                            duration: dur,
+                        },
+                    );
+                }
+            }
         }
 
         Effect::Counter { target } => {
@@ -312,15 +339,9 @@ pub fn resolve_damage_amount(
     match amount {
         DamageAmount::Fixed(n) => *n,
         DamageAmount::SourcePower => {
-            if let Some(obj) = state.object(ctx.source) {
-                if let Some(card) = state.card(obj.card_id) {
-                    card.power.unwrap_or(0).max(0) as u32
-                } else {
-                    0
-                }
-            } else {
-                0
-            }
+            crate::effects::calculate_effective_stats(state, ctx.source)
+                .map(|s| s.power.max(0) as u32)
+                .unwrap_or(0)
         }
         DamageAmount::X => ctx.x_value,
     }

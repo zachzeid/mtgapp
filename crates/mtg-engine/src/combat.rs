@@ -36,10 +36,14 @@ pub fn can_attack(state: &GameState, obj_id: GameObjectId) -> Result<(), GameErr
     if obj.tapped {
         return Err(GameError::AlreadyTapped);
     }
-    if obj.summoning_sick && !card.keywords.contains(&KeywordAbility::Haste) {
+
+    let stats = crate::effects::calculate_effective_stats(state, obj_id)
+        .ok_or(GameError::ObjectNotFound(obj_id))?;
+
+    if obj.summoning_sick && !stats.keywords.contains(&KeywordAbility::Haste) {
         return Err(GameError::SummoningSickness);
     }
-    if card.keywords.contains(&KeywordAbility::Defender) {
+    if stats.keywords.contains(&KeywordAbility::Defender) {
         return Err(GameError::IllegalAction(
             mtg_types::action::Action::PassPriority,
         ));
@@ -60,16 +64,6 @@ pub fn can_block(
         .card_registry
         .get(&blocker.card_id)
         .ok_or(GameError::ObjectNotFound(blocker_id))?;
-    let attacker_card = state
-        .card_registry
-        .get(
-            &state
-                .objects
-                .get(&attacker_id)
-                .ok_or(GameError::ObjectNotFound(attacker_id))?
-                .card_id,
-        )
-        .ok_or(GameError::ObjectNotFound(attacker_id))?;
 
     if blocker.zone != Zone::Battlefield {
         return Err(GameError::WrongZone(blocker_id, Zone::Battlefield));
@@ -81,9 +75,14 @@ pub fn can_block(
         return Err(GameError::InvalidBlocker("not a creature".to_string()));
     }
 
-    if attacker_card.keywords.contains(&KeywordAbility::Flying) {
-        let can_block_flyer = blocker_card.keywords.contains(&KeywordAbility::Flying)
-            || blocker_card.keywords.contains(&KeywordAbility::Reach);
+    let attacker_stats = crate::effects::calculate_effective_stats(state, attacker_id)
+        .ok_or(GameError::ObjectNotFound(attacker_id))?;
+    let blocker_stats = crate::effects::calculate_effective_stats(state, blocker_id)
+        .ok_or(GameError::ObjectNotFound(blocker_id))?;
+
+    if attacker_stats.keywords.contains(&KeywordAbility::Flying) {
+        let can_block_flyer = blocker_stats.keywords.contains(&KeywordAbility::Flying)
+            || blocker_stats.keywords.contains(&KeywordAbility::Reach);
         if !can_block_flyer {
             return Err(GameError::InvalidBlocker(
                 "attacker has flying, blocker has neither flying nor reach".to_string(),
@@ -95,11 +94,8 @@ pub fn can_block(
 
 pub fn validate_menace(state: &GameState, combat: &CombatState) -> Result<(), GameError> {
     for &(attacker_id, _) in &combat.attackers {
-        let attacker_card = state
-            .card_registry
-            .get(&state.objects[&attacker_id].card_id);
-        if let Some(card) = attacker_card {
-            if card.keywords.contains(&KeywordAbility::Menace) {
+        if let Some(stats) = crate::effects::calculate_effective_stats(state, attacker_id) {
+            if stats.keywords.contains(&KeywordAbility::Menace) {
                 let blocker_count = combat
                     .blockers
                     .iter()
@@ -137,12 +133,13 @@ pub fn calculate_combat_damage(state: &GameState, combat: &CombatState) -> Vec<D
         let Some(attacker) = state.objects.get(&attacker_id) else {
             continue;
         };
-        let Some(attacker_card) = state.card_registry.get(&attacker.card_id) else {
+        let Some(attacker_stats) =
+            crate::effects::calculate_effective_stats(state, attacker_id)
+        else {
             continue;
         };
 
-        let base_power = attacker_card.power.unwrap_or(0);
-        let power = base_power.max(0) as u32;
+        let power = attacker_stats.power.max(0) as u32;
         if power == 0 {
             continue;
         }
@@ -166,8 +163,8 @@ pub fn calculate_combat_damage(state: &GameState, combat: &CombatState) -> Vec<D
                 amount: power,
             });
         } else {
-            let has_trample = attacker_card.keywords.contains(&KeywordAbility::Trample);
-            let has_deathtouch = attacker_card.keywords.contains(&KeywordAbility::Deathtouch);
+            let has_trample = attacker_stats.keywords.contains(&KeywordAbility::Trample);
+            let has_deathtouch = attacker_stats.keywords.contains(&KeywordAbility::Deathtouch);
 
             let ordered = combat
                 .blocker_order
@@ -183,11 +180,13 @@ pub fn calculate_combat_damage(state: &GameState, combat: &CombatState) -> Vec<D
                 let Some(blocker) = state.objects.get(&blocker_id) else {
                     continue;
                 };
-                let Some(blocker_card) = state.card_registry.get(&blocker.card_id) else {
+                let Some(blocker_stats) =
+                    crate::effects::calculate_effective_stats(state, blocker_id)
+                else {
                     continue;
                 };
 
-                let blocker_toughness = blocker_card.toughness.unwrap_or(0).max(0) as u32;
+                let blocker_toughness = blocker_stats.toughness.max(0) as u32;
                 let lethal = if has_deathtouch {
                     1u32.saturating_sub(blocker.damage_marked)
                 } else {
@@ -224,12 +223,12 @@ pub fn calculate_combat_damage(state: &GameState, combat: &CombatState) -> Vec<D
         let Some(blocker) = state.objects.get(&blocker_id) else {
             continue;
         };
-        let Some(blocker_card) = state.card_registry.get(&blocker.card_id) else {
+        let Some(blocker_stats) = crate::effects::calculate_effective_stats(state, blocker_id)
+        else {
             continue;
         };
 
-        let base_power = blocker_card.power.unwrap_or(0);
-        let power = base_power.max(0) as u32;
+        let power = blocker_stats.power.max(0) as u32;
         if power > 0 {
             assignments.push(DamageAssignment {
                 source: blocker_id,
@@ -244,11 +243,19 @@ pub fn calculate_combat_damage(state: &GameState, combat: &CombatState) -> Vec<D
 }
 
 pub fn apply_combat_damage(state: &mut GameState, assignments: &[DamageAssignment]) {
+    let source_ids: Vec<GameObjectId> = assignments.iter().map(|a| a.source).collect();
+    let lifelink_map: std::collections::HashMap<GameObjectId, bool> = source_ids
+        .iter()
+        .map(|&src| {
+            let has_ll = crate::effects::calculate_effective_stats(state, src)
+                .map(|s| s.keywords.contains(&KeywordAbility::Lifelink))
+                .unwrap_or(false);
+            (src, has_ll)
+        })
+        .collect();
+
     for assignment in assignments {
-        let source_card = state.card_registry.get(&assignment.source_card);
-        let has_lifelink = source_card
-            .map(|c| c.keywords.contains(&KeywordAbility::Lifelink))
-            .unwrap_or(false);
+        let has_lifelink = lifelink_map.get(&assignment.source).copied().unwrap_or(false);
 
         match assignment.target {
             DamageTarget::Creature(obj_id) => {
@@ -285,12 +292,11 @@ pub fn apply_combat_damage(state: &mut GameState, assignments: &[DamageAssignmen
 }
 
 pub fn tap_attackers(state: &mut GameState, combat: &CombatState) {
-    for &(attacker_id, _) in &combat.attackers {
-        let has_vigilance = state
-            .objects
-            .get(&attacker_id)
-            .and_then(|obj| state.card_registry.get(&obj.card_id))
-            .map(|card| card.keywords.contains(&KeywordAbility::Vigilance))
+    let attackers_snapshot: Vec<GameObjectId> =
+        combat.attackers.iter().map(|&(id, _)| id).collect();
+    for attacker_id in attackers_snapshot {
+        let has_vigilance = crate::effects::calculate_effective_stats(state, attacker_id)
+            .map(|s| s.keywords.contains(&KeywordAbility::Vigilance))
             .unwrap_or(false);
 
         if !has_vigilance {

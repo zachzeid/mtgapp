@@ -2,6 +2,7 @@ use mtg_types::object::{CounterType, GameObjectId};
 use mtg_types::player::PlayerId;
 use mtg_types::zone::Zone;
 
+
 use crate::game::GameState;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,10 +58,9 @@ pub fn check_state_based_actions(state: &GameState) -> Vec<StateBasedAction> {
             continue;
         }
 
-        let base_toughness = card.toughness.unwrap_or(0);
-        let counter_bonus = obj.counter_count(CounterType::PlusOnePlusOne) as i32
-            - obj.counter_count(CounterType::MinusOneMinusOne) as i32;
-        let effective_toughness = base_toughness + counter_bonus;
+        let effective_toughness = crate::effects::calculate_effective_stats(state, obj_id)
+            .map(|s| s.toughness)
+            .unwrap_or(0);
 
         if effective_toughness <= 0 {
             actions.push(StateBasedAction::CreatureDies(
