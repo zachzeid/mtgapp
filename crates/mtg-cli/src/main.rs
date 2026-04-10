@@ -6,8 +6,6 @@ use clap::Parser;
 use mtg_cards::db::CardDatabase;
 use mtg_engine::action::apply_action;
 use mtg_engine::game::{new_game, GameConfig};
-use mtg_engine::priority::give_priority_to_active_player;
-use mtg_engine::turn::{Phase, Step, TurnPhase};
 use mtg_engine::zones::draw_opening_hands;
 use mtg_types::card::CardId;
 use mtg_types::format::FormatRules;
@@ -61,11 +59,8 @@ fn main() {
 
     draw_opening_hands(&mut state, 7).unwrap();
 
-    state.turn_phase = TurnPhase {
-        phase: Phase::PreCombatMain,
-        step: Step::Main,
-    };
-    give_priority_to_active_player(&mut state);
+    // Advance through the beginning phase (untap auto-executes and advances to upkeep)
+    let _ = mtg_engine::priority::advance_step(&mut state);
 
     println!("Game started! {} players.", cli.players);
 
