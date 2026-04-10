@@ -34,8 +34,6 @@ pub struct GameObject {
     pub attachments: Vec<GameObjectId>,
     pub times_cast_from_command: u32,
     pub is_token: bool,
-    pub power_modifier: i32,
-    pub toughness_modifier: i32,
 }
 
 impl GameObject {
@@ -54,8 +52,6 @@ impl GameObject {
             attachments: vec![],
             times_cast_from_command: 0,
             is_token: false,
-            power_modifier: 0,
-            toughness_modifier: 0,
         }
     }
 

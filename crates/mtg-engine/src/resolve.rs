@@ -93,17 +93,10 @@ pub fn resolve_effect(
             target,
             power,
             toughness,
-            ..
+            duration,
         } => {
-            let resolved_targets = resolve_target_ref(state, ctx, targets, target)?;
-            for t in resolved_targets {
-                if let Target::Object(obj_id) = t {
-                    if let Some(obj) = state.object_mut(obj_id) {
-                        obj.power_modifier += power;
-                        obj.toughness_modifier += toughness;
-                    }
-                }
-            }
+            // Temporary no-op — will be replaced with ContinuousEffect creation in Task 4
+            let _ = (target, power, toughness, duration);
         }
 
         Effect::Counter { target } => {
@@ -321,9 +314,7 @@ pub fn resolve_damage_amount(
         DamageAmount::SourcePower => {
             if let Some(obj) = state.object(ctx.source) {
                 if let Some(card) = state.card(obj.card_id) {
-                    let base = card.power.unwrap_or(0).max(0) as u32;
-                    let modifier = obj.power_modifier.max(0) as u32;
-                    base + modifier
+                    card.power.unwrap_or(0).max(0) as u32
                 } else {
                     0
                 }
@@ -631,10 +622,8 @@ mod tests {
             duration: mtg_types::effect::Duration::EndOfTurn,
         };
 
+        // Pump is a no-op until ContinuousEffect creation is implemented in Task 4
         resolve_effect(&mut state, &ctx, &targets, &effect).unwrap();
-        let obj = state.object(creature_id).unwrap();
-        assert_eq!(obj.power_modifier, 2);
-        assert_eq!(obj.toughness_modifier, 2);
     }
 
     #[test]

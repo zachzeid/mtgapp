@@ -142,7 +142,7 @@ pub fn calculate_combat_damage(state: &GameState, combat: &CombatState) -> Vec<D
         };
 
         let base_power = attacker_card.power.unwrap_or(0);
-        let power = (base_power + attacker.power_modifier).max(0) as u32;
+        let power = base_power.max(0) as u32;
         if power == 0 {
             continue;
         }
@@ -229,7 +229,7 @@ pub fn calculate_combat_damage(state: &GameState, combat: &CombatState) -> Vec<D
         };
 
         let base_power = blocker_card.power.unwrap_or(0);
-        let power = (base_power + blocker.power_modifier).max(0) as u32;
+        let power = base_power.max(0) as u32;
         if power > 0 {
             assignments.push(DamageAssignment {
                 source: blocker_id,

@@ -40,6 +40,8 @@ pub struct GameState {
     pub pending_events: Vec<mtg_types::event::GameEvent>,
     pub prompt: Option<mtg_types::prompt::EnginePrompt>,
     pub next_stack_item_id: u64,
+    pub continuous_effects: Vec<mtg_types::continuous::ContinuousEffect>,
+    pub next_timestamp: u64,
     pub battlefield: Vec<GameObjectId>,
     pub exile: Vec<GameObjectId>,
     pub command_zone: Vec<GameObjectId>,
@@ -87,6 +89,12 @@ impl GameState {
         let id = GameObjectId(self.next_object_id);
         self.next_object_id += 1;
         id
+    }
+
+    pub fn next_timestamp(&mut self) -> u64 {
+        let ts = self.next_timestamp;
+        self.next_timestamp += 1;
+        ts
     }
 
     pub fn new_stack_item_id(&mut self) -> mtg_types::stack::StackItemId {
@@ -179,6 +187,8 @@ pub fn new_game(config: GameConfig, card_registry: HashMap<CardId, Card>) -> Gam
         pending_events: vec![],
         prompt: None,
         next_stack_item_id: 1,
+        continuous_effects: vec![],
+        next_timestamp: 1,
         battlefield: vec![],
         exile: vec![],
         command_zone,

@@ -60,7 +60,7 @@ pub fn check_state_based_actions(state: &GameState) -> Vec<StateBasedAction> {
         let base_toughness = card.toughness.unwrap_or(0);
         let counter_bonus = obj.counter_count(CounterType::PlusOnePlusOne) as i32
             - obj.counter_count(CounterType::MinusOneMinusOne) as i32;
-        let effective_toughness = base_toughness + counter_bonus + obj.toughness_modifier;
+        let effective_toughness = base_toughness + counter_bonus;
 
         if effective_toughness <= 0 {
             actions.push(StateBasedAction::CreatureDies(
