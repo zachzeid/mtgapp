@@ -4,6 +4,7 @@ pub mod ability;
 pub mod action;
 pub mod card;
 pub mod color;
+pub mod continuous;
 pub mod effect;
 pub mod error;
 pub mod event;
