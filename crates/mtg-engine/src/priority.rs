@@ -45,8 +45,31 @@ pub fn advance_step(state: &mut GameState) -> bool {
         state.turn_phase = next;
         state.priority = None;
 
-        if next.step.has_priority() {
-            give_priority_to_active_player(state);
+        match next.step {
+            crate::turn::Step::Untap => {
+                crate::turn_actions::execute_untap_step(state);
+                // Untap has no priority — immediately advance again
+                return advance_step(state);
+            }
+            crate::turn::Step::Draw => {
+                crate::turn_actions::execute_draw_step(state);
+                give_priority_to_active_player(state);
+            }
+            crate::turn::Step::Cleanup => {
+                crate::effects::cleanup_end_of_turn_effects(state);
+                // Clear damage on all creatures
+                for &obj_id in &state.battlefield.clone() {
+                    if let Some(obj) = state.objects.get_mut(&obj_id) {
+                        obj.damage_marked = 0;
+                    }
+                }
+                return true; // turn is done
+            }
+            _ => {
+                if next.step.has_priority() {
+                    give_priority_to_active_player(state);
+                }
+            }
         }
 
         false

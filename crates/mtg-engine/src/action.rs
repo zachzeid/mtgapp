@@ -100,7 +100,6 @@ fn handle_pass_priority(state: &mut GameState, player_id: PlayerId) -> Result<()
             let turn_over = priority::advance_step(state);
             if turn_over {
                 priority::start_next_turn(state);
-                crate::effects::cleanup_end_of_turn_effects(state);
             }
         } else {
             // Resolve top of stack
