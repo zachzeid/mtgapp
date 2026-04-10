@@ -19,6 +19,10 @@ pub fn move_object(
     let source = old_obj.zone;
     remove_from_zone_tracking(state, old_id, source);
 
+    if source == Zone::Battlefield {
+        crate::effects::remove_effects_from_source(state, old_id);
+    }
+
     let new_id = state.new_object_id();
     let mut new_obj = GameObject::new(new_id, old_obj.card_id, old_obj.owner, destination);
     new_obj.controller = old_obj.controller;

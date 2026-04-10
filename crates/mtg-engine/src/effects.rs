@@ -10,7 +10,10 @@ use crate::game::GameState;
 
 /// Calculate the effective stats for an object by applying all relevant continuous effects
 /// in layer order (layer 2, 6, 7b/SetPT=72, 7c/ModifyPT=73, then 7d counters).
-pub fn calculate_effective_stats(state: &GameState, obj_id: GameObjectId) -> Option<EffectiveStats> {
+pub fn calculate_effective_stats(
+    state: &GameState,
+    obj_id: GameObjectId,
+) -> Option<EffectiveStats> {
     let obj = state.objects.get(&obj_id)?;
     let card = state.card_registry.get(&obj.card_id)?;
 
@@ -51,11 +54,19 @@ pub fn calculate_effective_stats(state: &GameState, obj_id: GameObjectId) -> Opt
             ContinuousEffectType::RemoveAllAbilities { .. } => {
                 keywords.clear();
             }
-            ContinuousEffectType::SetPT { power: p, toughness: t, .. } => {
+            ContinuousEffectType::SetPT {
+                power: p,
+                toughness: t,
+                ..
+            } => {
                 power = *p;
                 toughness = *t;
             }
-            ContinuousEffectType::ModifyPT { power: p, toughness: t, .. } => {
+            ContinuousEffectType::ModifyPT {
+                power: p,
+                toughness: t,
+                ..
+            } => {
                 power += p;
                 toughness += t;
             }
@@ -307,7 +318,12 @@ mod tests {
         let mut obj_ids = vec![];
         for card_id in card_ids {
             let obj_id = state.new_object_id();
-            let obj = GameObject::new(obj_id, card_id, PlayerId(0), mtg_types::zone::Zone::Battlefield);
+            let obj = GameObject::new(
+                obj_id,
+                card_id,
+                PlayerId(0),
+                mtg_types::zone::Zone::Battlefield,
+            );
             state.objects.insert(obj_id, obj);
             state.battlefield.push(obj_id);
             obj_ids.push(obj_id);
@@ -519,7 +535,10 @@ mod tests {
         assert_eq!(state.continuous_effects.len(), 2);
         cleanup_end_of_turn_effects(&mut state);
         assert_eq!(state.continuous_effects.len(), 1);
-        assert_eq!(state.continuous_effects[0].duration, EffectDuration::Permanent);
+        assert_eq!(
+            state.continuous_effects[0].duration,
+            EffectDuration::Permanent
+        );
     }
 
     #[test]
@@ -602,7 +621,11 @@ mod tests {
         assert_eq!(effect.duration, EffectDuration::WhileSourceOnBattlefield);
         assert!(matches!(
             effect.effect_type,
-            ContinuousEffectType::ModifyPT { power: 1, toughness: 1, .. }
+            ContinuousEffectType::ModifyPT {
+                power: 1,
+                toughness: 1,
+                ..
+            }
         ));
     }
 }

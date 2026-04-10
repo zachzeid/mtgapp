@@ -2,7 +2,6 @@ use mtg_types::object::{CounterType, GameObjectId};
 use mtg_types::player::PlayerId;
 use mtg_types::zone::Zone;
 
-
 use crate::game::GameState;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

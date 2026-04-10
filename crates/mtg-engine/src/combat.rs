@@ -133,8 +133,7 @@ pub fn calculate_combat_damage(state: &GameState, combat: &CombatState) -> Vec<D
         let Some(attacker) = state.objects.get(&attacker_id) else {
             continue;
         };
-        let Some(attacker_stats) =
-            crate::effects::calculate_effective_stats(state, attacker_id)
+        let Some(attacker_stats) = crate::effects::calculate_effective_stats(state, attacker_id)
         else {
             continue;
         };
@@ -164,7 +163,9 @@ pub fn calculate_combat_damage(state: &GameState, combat: &CombatState) -> Vec<D
             });
         } else {
             let has_trample = attacker_stats.keywords.contains(&KeywordAbility::Trample);
-            let has_deathtouch = attacker_stats.keywords.contains(&KeywordAbility::Deathtouch);
+            let has_deathtouch = attacker_stats
+                .keywords
+                .contains(&KeywordAbility::Deathtouch);
 
             let ordered = combat
                 .blocker_order
@@ -255,7 +256,10 @@ pub fn apply_combat_damage(state: &mut GameState, assignments: &[DamageAssignmen
         .collect();
 
     for assignment in assignments {
-        let has_lifelink = lifelink_map.get(&assignment.source).copied().unwrap_or(false);
+        let has_lifelink = lifelink_map
+            .get(&assignment.source)
+            .copied()
+            .unwrap_or(false);
 
         match assignment.target {
             DamageTarget::Creature(obj_id) => {

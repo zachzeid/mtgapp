@@ -110,8 +110,9 @@ pub fn resolve_effect(
             for t in resolved_targets {
                 if let Target::Object(obj_id) = t {
                     let ts = state.next_timestamp();
-                    state.continuous_effects.push(
-                        mtg_types::continuous::ContinuousEffect {
+                    state
+                        .continuous_effects
+                        .push(mtg_types::continuous::ContinuousEffect {
                             source: ctx.source,
                             effect_type: mtg_types::continuous::ContinuousEffectType::ModifyPT {
                                 target: mtg_types::continuous::EffectTarget::Specific(obj_id),
@@ -120,8 +121,7 @@ pub fn resolve_effect(
                             },
                             timestamp: ts,
                             duration: dur,
-                        },
-                    );
+                        });
                 }
             }
         }
@@ -338,11 +338,9 @@ pub fn resolve_damage_amount(
 ) -> u32 {
     match amount {
         DamageAmount::Fixed(n) => *n,
-        DamageAmount::SourcePower => {
-            crate::effects::calculate_effective_stats(state, ctx.source)
-                .map(|s| s.power.max(0) as u32)
-                .unwrap_or(0)
-        }
+        DamageAmount::SourcePower => crate::effects::calculate_effective_stats(state, ctx.source)
+            .map(|s| s.power.max(0) as u32)
+            .unwrap_or(0),
         DamageAmount::X => ctx.x_value,
     }
 }

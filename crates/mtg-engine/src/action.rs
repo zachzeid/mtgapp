@@ -100,6 +100,7 @@ fn handle_pass_priority(state: &mut GameState, player_id: PlayerId) -> Result<()
             let turn_over = priority::advance_step(state);
             if turn_over {
                 priority::start_next_turn(state);
+                crate::effects::cleanup_end_of_turn_effects(state);
             }
         } else {
             // Resolve top of stack
@@ -169,6 +170,7 @@ fn handle_play_land(
 
     let new_id = zones::move_object(state, obj_id, Zone::Battlefield)?;
     state.players[player_id.0 as usize].lands_played_this_turn += 1;
+    crate::effects::register_static_effects(state, new_id);
 
     // Emit ETB event for the land
     state
