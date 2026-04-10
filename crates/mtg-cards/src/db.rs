@@ -476,6 +476,97 @@ impl CardDatabase {
             abilities: vec![],
         });
 
+        // === Replacement Effect Test Cards ===
+
+        // Bojuka Bog (CardId 70) — Land, enters tapped
+        db.insert(Card {
+            id: CardId(70),
+            name: "Bojuka Bog".to_string(),
+            mana_cost: ManaCost::new(),
+            supertypes: vec![],
+            card_types: vec![CardType::Land],
+            subtypes: vec![],
+            oracle_text: "Bojuka Bog enters the battlefield tapped.".to_string(),
+            power: None,
+            toughness: None,
+            loyalty: None,
+            color_identity: ColorSet::new(),
+            keywords: vec![],
+            abilities: vec![AbilityDef::Static(StaticAbility {
+                effect: Effect::Tap {
+                    target: TargetRef::Source,
+                },
+                condition: None,
+            })],
+        });
+
+        // Graypelt Refuge (CardId 71) — Land, enters tapped + ETB gain 1 life
+        db.insert(Card {
+            id: CardId(71),
+            name: "Graypelt Refuge".to_string(),
+            mana_cost: ManaCost::new(),
+            supertypes: vec![],
+            card_types: vec![CardType::Land],
+            subtypes: vec![],
+            oracle_text:
+                "Graypelt Refuge enters the battlefield tapped. When Graypelt Refuge enters the battlefield, you gain 1 life."
+                    .to_string(),
+            power: None,
+            toughness: None,
+            loyalty: None,
+            color_identity: ColorSet::new(),
+            keywords: vec![],
+            abilities: vec![
+                AbilityDef::Static(StaticAbility {
+                    effect: Effect::Tap {
+                        target: TargetRef::Source,
+                    },
+                    condition: None,
+                }),
+                AbilityDef::Triggered(mtg_types::ability::TriggeredAbility {
+                    trigger: mtg_types::ability::TriggerCondition::EntersBattlefield(
+                        mtg_types::ability::CardFilter {
+                            card_type: None,
+                            color: None,
+                            controller: None,
+                            min_power: None,
+                            max_cmc: None,
+                        },
+                    ),
+                    effect: Effect::GainLife {
+                        player: PlayerRef::Controller,
+                        amount: mtg_types::effect::LifeAmount::Fixed(1),
+                    },
+                    target: None,
+                }),
+            ],
+        });
+
+        // Clockwork Beast (CardId 72) — Creature, enters with 4 +1/+1 counters
+        db.insert(Card {
+            id: CardId(72),
+            name: "Clockwork Beast".to_string(),
+            mana_cost: ManaCost::parse("{4}").unwrap(),
+            supertypes: vec![],
+            card_types: vec![CardType::Creature],
+            subtypes: vec!["Beast".to_string()],
+            oracle_text: "Clockwork Beast enters the battlefield with four +1/+1 counters on it."
+                .to_string(),
+            power: Some(0),
+            toughness: Some(0),
+            loyalty: None,
+            color_identity: ColorSet::new(),
+            keywords: vec![],
+            abilities: vec![AbilityDef::Static(StaticAbility {
+                effect: Effect::PutCounters {
+                    target: TargetRef::Source,
+                    counter_type: mtg_types::object::CounterType::PlusOnePlusOne,
+                    count: 4,
+                },
+                condition: None,
+            })],
+        });
+
         db.next_id = 100;
         db
     }
