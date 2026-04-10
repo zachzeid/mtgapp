@@ -2,6 +2,7 @@
 
 pub mod action;
 pub mod combat;
+pub mod effects;
 pub mod game;
 pub mod mana;
 pub mod priority;
