@@ -66,6 +66,50 @@ pub fn display_game_state(state: &GameState) {
         }
     }
 
+    // Combat state
+    if let Some(combat) = &state.combat_state {
+        if !combat.attackers.is_empty() {
+            println!("\n  {}", "─ Combat ─".bright_red());
+            for &(atk_id, ref target) in &combat.attackers {
+                if let Some(obj) = state.object(atk_id) {
+                    if let Some(card) = state.card(obj.card_id) {
+                        let target_desc = match target {
+                            mtg_types::action::AttackTarget::Player(pid) => {
+                                format!("→ {}", state.player(*pid).name)
+                            }
+                            mtg_types::action::AttackTarget::Planeswalker(id) => {
+                                format!("→ planeswalker {}", id.0)
+                            }
+                        };
+                        let blockers: Vec<String> = combat
+                            .blockers
+                            .iter()
+                            .filter(|&&(_, a)| a == atk_id)
+                            .filter_map(|&(b, _)| {
+                                state
+                                    .object(b)
+                                    .and_then(|o| state.card(o.card_id))
+                                    .map(|c| c.name.clone())
+                            })
+                            .collect();
+                        let blocked = if blockers.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" [blocked by: {}]", blockers.join(", "))
+                        };
+                        println!(
+                            "    {} {} {}{}",
+                            card.name.bright_white(),
+                            target_desc,
+                            format_pt(card),
+                            blocked.yellow()
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     if !state.stack.is_empty() {
         println!("\n  {}", "─ Stack ─".bright_magenta());
         for (i, item) in state.stack.iter().rev().enumerate() {

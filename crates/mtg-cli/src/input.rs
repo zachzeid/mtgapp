@@ -1,7 +1,7 @@
 use std::io::{self, Write};
 
 use mtg_engine::game::GameState;
-use mtg_types::action::{Action, Choice, Target};
+use mtg_types::action::{Action, AttackTarget, Choice, Target};
 use mtg_types::object::GameObjectId;
 use mtg_types::player::PlayerId;
 use mtg_types::prompt::PromptKind;
@@ -12,6 +12,20 @@ pub fn get_player_action(state: &GameState, player_id: PlayerId) -> Action {
         if prompt.player == player_id {
             return handle_prompt(state, prompt);
         }
+    }
+
+    // Combat: Declare Attackers
+    if state.turn_phase.step == mtg_engine::turn::Step::DeclareAttackers
+        && state.turn_order[state.active_player_index] == player_id
+    {
+        return handle_declare_attackers(state, player_id);
+    }
+
+    // Combat: Declare Blockers
+    if state.turn_phase.step == mtg_engine::turn::Step::DeclareBlockers
+        && state.turn_order[state.active_player_index] != player_id
+    {
+        return handle_declare_blockers(state, player_id);
     }
 
     let player = state.player(player_id);
@@ -103,6 +117,150 @@ pub fn get_player_action(state: &GameState, player_id: PlayerId) -> Action {
             }
         }
         println!("  Invalid input. Try again.");
+    }
+}
+
+fn handle_declare_attackers(state: &GameState, player_id: PlayerId) -> Action {
+    println!("  Declare attackers (or 'p' to pass without attacking):");
+
+    // Show eligible attackers
+    let mut eligible = vec![];
+    for &obj_id in &state.battlefield {
+        if let Some(obj) = state.object(obj_id) {
+            let stats = mtg_engine::effects::calculate_effective_stats(state, obj_id);
+            let controller = stats
+                .as_ref()
+                .map(|s| s.controller)
+                .unwrap_or(obj.controller);
+            if controller != player_id {
+                continue;
+            }
+            if mtg_engine::combat::can_attack(state, obj_id).is_ok() {
+                let card_name = state
+                    .card(obj.card_id)
+                    .map(|c| c.name.as_str())
+                    .unwrap_or("?");
+                let pt = stats
+                    .as_ref()
+                    .map(|s| format!("{}/{}", s.power, s.toughness))
+                    .unwrap_or_default();
+                println!("    [a {} p<N>] {} {}", obj_id.0, card_name, pt);
+                eligible.push(obj_id);
+            }
+        }
+    }
+
+    if eligible.is_empty() {
+        println!("    No eligible attackers.");
+        return Action::DeclareAttackers(vec![]);
+    }
+    println!("    [d] Done declaring / [p] Pass (no attackers)");
+
+    let mut attackers: Vec<(GameObjectId, AttackTarget)> = vec![];
+
+    loop {
+        print!("  > ");
+        io::stdout().flush().unwrap();
+        let mut input = String::new();
+        io::stdin().read_line(&mut input).unwrap();
+        let input = input.trim();
+
+        if input == "d" {
+            return Action::DeclareAttackers(attackers);
+        }
+        if input == "p" {
+            return Action::DeclareAttackers(vec![]);
+        }
+        if let Some(rest) = input.strip_prefix("a ") {
+            let parts: Vec<&str> = rest.split_whitespace().collect();
+            if parts.len() == 2 {
+                if let Ok(id) = parts[0].parse::<u64>() {
+                    if let Some(pid) = parts[1].strip_prefix('p') {
+                        if let Ok(p) = pid.parse::<u8>() {
+                            attackers.push((GameObjectId(id), AttackTarget::Player(PlayerId(p))));
+                            println!("    Added attacker {} targeting player {}", id, p);
+                            continue;
+                        }
+                    }
+                }
+            }
+        }
+        println!("    Invalid input. Use 'a <id> p<player>', 'd' to submit, or 'p' to pass.");
+    }
+}
+
+fn handle_declare_blockers(state: &GameState, player_id: PlayerId) -> Action {
+    println!("  Declare blockers (or 'd' to submit with no blockers):");
+
+    // Show attackers
+    if let Some(combat) = &state.combat_state {
+        println!("  Attackers:");
+        for &(atk_id, ref target) in &combat.attackers {
+            if let Some(obj) = state.object(atk_id) {
+                let name = state
+                    .card(obj.card_id)
+                    .map(|c| c.name.as_str())
+                    .unwrap_or("?");
+                let stats = mtg_engine::effects::calculate_effective_stats(state, atk_id);
+                let pt = stats
+                    .as_ref()
+                    .map(|s| format!("{}/{}", s.power, s.toughness))
+                    .unwrap_or_default();
+                println!("    [{}] {} {} -> {:?}", atk_id.0, name, pt, target);
+            }
+        }
+    }
+
+    // Show eligible blockers
+    println!("  Your creatures:");
+    for &obj_id in &state.battlefield {
+        if let Some(obj) = state.object(obj_id) {
+            let stats = mtg_engine::effects::calculate_effective_stats(state, obj_id);
+            let controller = stats
+                .as_ref()
+                .map(|s| s.controller)
+                .unwrap_or(obj.controller);
+            if controller != player_id {
+                continue;
+            }
+            let card = state.card(obj.card_id);
+            if card.is_some_and(|c| c.is_creature()) && !obj.tapped {
+                let name = card.map(|c| c.name.as_str()).unwrap_or("?");
+                let pt = stats
+                    .as_ref()
+                    .map(|s| format!("{}/{}", s.power, s.toughness))
+                    .unwrap_or_default();
+                println!("    [b {} <attacker_id>] {} {}", obj_id.0, name, pt);
+            }
+        }
+    }
+    println!("    [d] Done declaring");
+
+    let mut blockers: Vec<(GameObjectId, GameObjectId)> = vec![];
+
+    loop {
+        print!("  > ");
+        io::stdout().flush().unwrap();
+        let mut input = String::new();
+        io::stdin().read_line(&mut input).unwrap();
+        let input = input.trim();
+
+        if input == "d" {
+            return Action::DeclareBlockers(blockers);
+        }
+        if let Some(rest) = input.strip_prefix("b ") {
+            let parts: Vec<&str> = rest.split_whitespace().collect();
+            if parts.len() == 2 {
+                if let (Ok(blocker), Ok(attacker)) =
+                    (parts[0].parse::<u64>(), parts[1].parse::<u64>())
+                {
+                    blockers.push((GameObjectId(blocker), GameObjectId(attacker)));
+                    println!("    {} blocks {}", blocker, attacker);
+                    continue;
+                }
+            }
+        }
+        println!("    Invalid input. Use 'b <blocker_id> <attacker_id>' or 'd' to submit.");
     }
 }
 
