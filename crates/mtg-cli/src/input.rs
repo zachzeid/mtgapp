@@ -38,6 +38,37 @@ pub fn get_player_action(state: &GameState, player_id: PlayerId) -> Action {
     println!("    [p] Pass priority");
     println!("    [q] Concede");
 
+    // Show tappable lands/mana abilities on the battlefield
+    let mut tappable: Vec<(GameObjectId, String, usize)> = vec![];
+    for &obj_id in &state.battlefield {
+        if let Some(obj) = state.object(obj_id) {
+            let stats = mtg_engine::effects::calculate_effective_stats(state, obj_id);
+            let controller = stats
+                .as_ref()
+                .map(|s| s.controller)
+                .unwrap_or(obj.controller);
+            if controller != player_id || obj.tapped {
+                continue;
+            }
+            if let Some(card) = state.card(obj.card_id) {
+                for (i, ability) in card.abilities.iter().enumerate() {
+                    if let mtg_types::ability::AbilityDef::Activated(act) = ability {
+                        if act.tap_cost {
+                            if let mtg_types::effect::Effect::AddMana { .. } = &act.effect {
+                                tappable.push((obj_id, card.name.clone(), i));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !tappable.is_empty() {
+        for (id, name, _) in &tappable {
+            println!("    [t {}] Tap {} for mana", id.0, name);
+        }
+    }
+
     // Show playable lands
     if state.turn_phase.step.allows_sorcery_speed()
         && player.can_play_land()
@@ -61,7 +92,7 @@ pub fn get_player_action(state: &GameState, player_id: PlayerId) -> Action {
         }
     }
 
-    // Show castable spells
+    // Show castable spells (check against current mana pool)
     let spells: Vec<(GameObjectId, String, u32)> = player
         .hand
         .iter()
@@ -95,6 +126,21 @@ pub fn get_player_action(state: &GameState, player_id: PlayerId) -> Action {
         }
         if input == "q" {
             return Action::Concede;
+        }
+        // Tap a land for mana (mana ability — activates immediately, no stack)
+        if let Some(rest) = input.strip_prefix("t ") {
+            if let Ok(id) = rest.trim().parse::<u64>() {
+                // Find the mana ability index for this permanent
+                let ability_idx = tappable
+                    .iter()
+                    .find(|(obj_id, _, _)| obj_id.0 == id)
+                    .map(|(_, _, idx)| *idx);
+                if let Some(idx) = ability_idx {
+                    return Action::ActivateAbility(GameObjectId(id), idx, vec![]);
+                }
+                println!("  Can't tap that permanent for mana.");
+                continue;
+            }
         }
         if let Some(rest) = input.strip_prefix("l ") {
             if let Ok(id) = rest.trim().parse::<u64>() {

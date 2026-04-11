@@ -586,7 +586,16 @@ fn basic_land(id: u64, name: &str, subtype: &str, produces: Color) -> Card {
         loyalty: None,
         color_identity: ColorSet::from_colors(&[produces]),
         keywords: vec![],
-        abilities: vec![],
+        abilities: vec![AbilityDef::Activated(ActivatedAbility {
+            mana_cost: ManaCost::new(),
+            tap_cost: true,
+            additional_costs: vec![],
+            effect: Effect::AddMana {
+                player: PlayerRef::Controller,
+                mana: ManaCost::parse(&format!("{{{}}}", color_letter(produces))).unwrap(),
+            },
+            target: None,
+        })],
     }
 }
 
