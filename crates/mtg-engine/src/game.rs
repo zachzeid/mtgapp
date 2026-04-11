@@ -54,6 +54,7 @@ pub struct GameState {
     pub game_over: bool,
     pub winner: Option<PlayerId>,
     pub format_rules: FormatRules,
+    pub combat_state: Option<crate::combat::CombatState>,
 }
 
 impl GameState {
@@ -201,6 +202,7 @@ pub fn new_game(config: GameConfig, card_registry: HashMap<CardId, Card>) -> Gam
         game_over: false,
         winner: None,
         format_rules: config.format_rules,
+        combat_state: None,
     }
 }
 

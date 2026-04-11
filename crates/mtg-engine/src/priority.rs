@@ -65,6 +65,41 @@ pub fn advance_step(state: &mut GameState) -> bool {
                 }
                 return true; // turn is done
             }
+            crate::turn::Step::CombatDamage => {
+                // Check if we should do FirstStrikeDamage first
+                if let Some(ref combat) = state.combat_state {
+                    let has_first_strike = combat.attackers.iter().any(|&(id, _)| {
+                        crate::effects::calculate_effective_stats(state, id).is_some_and(|s| {
+                            s.keywords
+                                .contains(&mtg_types::ability::KeywordAbility::FirstStrike)
+                                || s.keywords
+                                    .contains(&mtg_types::ability::KeywordAbility::DoubleStrike)
+                        })
+                    }) || combat.blockers.iter().any(|&(id, _)| {
+                        crate::effects::calculate_effective_stats(state, id).is_some_and(|s| {
+                            s.keywords
+                                .contains(&mtg_types::ability::KeywordAbility::FirstStrike)
+                                || s.keywords
+                                    .contains(&mtg_types::ability::KeywordAbility::DoubleStrike)
+                        })
+                    });
+
+                    if has_first_strike {
+                        // Redirect to FirstStrikeDamage instead
+                        state.turn_phase = crate::turn::TurnPhase {
+                            phase: crate::turn::Phase::Combat,
+                            step: crate::turn::Step::FirstStrikeDamage,
+                        };
+                        give_priority_to_active_player(state);
+                        return false;
+                    }
+                }
+                give_priority_to_active_player(state);
+            }
+            crate::turn::Step::EndCombat => {
+                state.combat_state = None;
+                give_priority_to_active_player(state);
+            }
             _ => {
                 if next.step.has_priority() {
                     give_priority_to_active_player(state);

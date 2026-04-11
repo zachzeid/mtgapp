@@ -183,16 +183,13 @@ pub fn activate_ability(
     let is_mana_ability = matches!(ability.effect, Effect::AddMana { .. });
 
     if is_mana_ability {
-        // Pay tap cost if needed
+        // Pay tap cost if needed — mana abilities are exempt from summoning sickness (rule 605.3)
         if ability.tap_cost {
             let obj = state
                 .object_mut(obj_id)
                 .ok_or(GameError::ObjectNotFound(obj_id))?;
             if obj.tapped {
                 return Err(GameError::AlreadyTapped);
-            }
-            if obj.summoning_sick {
-                return Err(GameError::SummoningSickness);
             }
             obj.tapped = true;
             state
@@ -210,15 +207,26 @@ pub fn activate_ability(
 
     // 4. Pay costs (tap + mana) for non-mana abilities
     if ability.tap_cost {
+        // Check summoning sickness — only affects creatures (rule 302.6)
         let obj = state
-            .object_mut(obj_id)
+            .object(obj_id)
             .ok_or(GameError::ObjectNotFound(obj_id))?;
         if obj.tapped {
             return Err(GameError::AlreadyTapped);
         }
         if obj.summoning_sick {
-            return Err(GameError::SummoningSickness);
+            let is_creature = state
+                .card_registry
+                .get(&obj.card_id)
+                .is_some_and(|c| c.is_creature());
+            if is_creature {
+                return Err(GameError::SummoningSickness);
+            }
         }
+        // Now mutably borrow to tap
+        let obj = state
+            .object_mut(obj_id)
+            .ok_or(GameError::ObjectNotFound(obj_id))?;
         obj.tapped = true;
         state
             .pending_events

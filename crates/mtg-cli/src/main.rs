@@ -1,14 +1,18 @@
 mod display;
 mod input;
 
+use std::collections::HashSet;
+
 use clap::Parser;
 
 use mtg_cards::db::CardDatabase;
 use mtg_engine::action::apply_action;
 use mtg_engine::game::{new_game, GameConfig};
 use mtg_engine::zones::draw_opening_hands;
+use mtg_types::action::Action;
 use mtg_types::card::CardId;
 use mtg_types::format::FormatRules;
+use mtg_types::player::PlayerId;
 
 #[derive(Parser)]
 #[command(name = "mtg-cli", about = "MTG Arena Rules Engine — CLI Test Harness")]
@@ -62,7 +66,12 @@ fn main() {
     // Advance through the beginning phase (untap auto-executes and advances to upkeep)
     let _ = mtg_engine::priority::advance_step(&mut state);
 
-    println!("Game started! {} players.", cli.players);
+    println!("Game started! {} players.\n", cli.players);
+
+    // Track which players have F6 active (auto-pass until their next turn)
+    let mut f6_active: HashSet<PlayerId> = HashSet::new();
+    let mut last_turn_number = state.turn_number;
+    let mut last_active_player = state.turn_order[state.active_player_index];
 
     loop {
         if state.game_over {
@@ -75,7 +84,13 @@ fn main() {
             break;
         }
 
-        display::display_game_state(&state);
+        // Check if a new turn started — clear F6 for the new active player
+        let current_active = state.turn_order[state.active_player_index];
+        if state.turn_number != last_turn_number || current_active != last_active_player {
+            f6_active.remove(&current_active);
+            last_turn_number = state.turn_number;
+            last_active_player = current_active;
+        }
 
         // Determine who needs to act
         let acting_player = if let Some(prompt) = &state.prompt {
@@ -86,13 +101,48 @@ fn main() {
             break;
         };
 
-        let action = input::get_player_action(&state, acting_player);
-        match apply_action(&state, acting_player, &action) {
-            Ok(new_state) => {
-                state = new_state;
+        // If this player has F6 active, auto-pass (but not for prompts or combat declarations)
+        if f6_active.contains(&acting_player) && state.prompt.is_none() {
+            match apply_action(&state, acting_player, &Action::PassPriority) {
+                Ok(new_state) => {
+                    state = new_state;
+                }
+                Err(_) => {
+                    // If auto-pass fails (e.g., combat step needs declaration), clear F6
+                    f6_active.remove(&acting_player);
+                }
             }
-            Err(e) => {
-                println!("  Error: {}", e);
+            continue;
+        }
+
+        display::display_game_state(&state);
+
+        match input::get_player_action(&state, acting_player) {
+            Some(action) => match apply_action(&state, acting_player, &action) {
+                Ok(new_state) => {
+                    state = new_state;
+                }
+                Err(e) => {
+                    println!("  Error: {}", e);
+                }
+            },
+            None => {
+                // F6 pressed — enable auto-pass for this player
+                println!(
+                    "  {} will auto-pass for the rest of this turn.",
+                    state.player(acting_player).name
+                );
+                f6_active.insert(acting_player);
+                // Immediately pass this priority
+                match apply_action(&state, acting_player, &Action::PassPriority) {
+                    Ok(new_state) => {
+                        state = new_state;
+                    }
+                    Err(e) => {
+                        println!("  Error: {}", e);
+                        f6_active.remove(&acting_player);
+                    }
+                }
             }
         }
     }

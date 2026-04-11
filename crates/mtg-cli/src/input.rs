@@ -6,7 +6,8 @@ use mtg_types::object::GameObjectId;
 use mtg_types::player::PlayerId;
 use mtg_types::prompt::PromptKind;
 
-pub fn get_player_action(state: &GameState, player_id: PlayerId) -> Action {
+/// Returns None if the player pressed F6 (auto-pass rest of turn).
+pub fn get_player_action(state: &GameState, player_id: PlayerId) -> Option<Action> {
     // If there's a prompt, handle it
     if let Some(prompt) = &state.prompt {
         if prompt.player == player_id {
@@ -35,7 +36,7 @@ pub fn get_player_action(state: &GameState, player_id: PlayerId) -> Action {
 
     let player = state.player(player_id);
     println!("  Actions available to {}:", player.name);
-    println!("    [p] Pass priority");
+    println!("    [p] Pass priority  [f6] Pass rest of turn");
     println!("    [q] Concede");
 
     // Show tappable lands/mana abilities on the battlefield
@@ -122,10 +123,13 @@ pub fn get_player_action(state: &GameState, player_id: PlayerId) -> Action {
         let input = input.trim();
 
         if input == "p" {
-            return Action::PassPriority;
+            return Some(Action::PassPriority);
+        }
+        if input == "f6" {
+            return None; // signal F6 to the game loop
         }
         if input == "q" {
-            return Action::Concede;
+            return Some(Action::Concede);
         }
         // Tap a land for mana (mana ability — activates immediately, no stack)
         if let Some(rest) = input.strip_prefix("t ") {
@@ -136,7 +140,7 @@ pub fn get_player_action(state: &GameState, player_id: PlayerId) -> Action {
                     .find(|(obj_id, _, _)| obj_id.0 == id)
                     .map(|(_, _, idx)| *idx);
                 if let Some(idx) = ability_idx {
-                    return Action::ActivateAbility(GameObjectId(id), idx, vec![]);
+                    return Some(Action::ActivateAbility(GameObjectId(id), idx, vec![]));
                 }
                 println!("  Can't tap that permanent for mana.");
                 continue;
@@ -144,7 +148,7 @@ pub fn get_player_action(state: &GameState, player_id: PlayerId) -> Action {
         }
         if let Some(rest) = input.strip_prefix("l ") {
             if let Ok(id) = rest.trim().parse::<u64>() {
-                return Action::PlayLand(GameObjectId(id));
+                return Some(Action::PlayLand(GameObjectId(id)));
             }
         }
         if let Some(rest) = input.strip_prefix("c ") {
@@ -163,7 +167,7 @@ pub fn get_player_action(state: &GameState, player_id: PlayerId) -> Action {
                             }
                         })
                         .collect();
-                    return Action::CastSpell(GameObjectId(id), targets);
+                    return Some(Action::CastSpell(GameObjectId(id), targets));
                 }
             }
         }
@@ -171,7 +175,7 @@ pub fn get_player_action(state: &GameState, player_id: PlayerId) -> Action {
     }
 }
 
-fn handle_declare_attackers(state: &GameState, player_id: PlayerId) -> Action {
+fn handle_declare_attackers(state: &GameState, player_id: PlayerId) -> Option<Action> {
     println!("  Declare attackers (or 'p' to pass without attacking):");
 
     // Show eligible attackers
@@ -203,7 +207,7 @@ fn handle_declare_attackers(state: &GameState, player_id: PlayerId) -> Action {
 
     if eligible.is_empty() {
         println!("    No eligible attackers.");
-        return Action::DeclareAttackers(vec![]);
+        return Some(Action::DeclareAttackers(vec![]));
     }
     println!("    [d] Done declaring / [p] Pass (no attackers)");
 
@@ -217,10 +221,10 @@ fn handle_declare_attackers(state: &GameState, player_id: PlayerId) -> Action {
         let input = input.trim();
 
         if input == "d" {
-            return Action::DeclareAttackers(attackers);
+            return Some(Action::DeclareAttackers(attackers));
         }
         if input == "p" {
-            return Action::DeclareAttackers(vec![]);
+            return Some(Action::DeclareAttackers(vec![]));
         }
         if let Some(rest) = input.strip_prefix("a ") {
             let parts: Vec<&str> = rest.split_whitespace().collect();
@@ -240,7 +244,7 @@ fn handle_declare_attackers(state: &GameState, player_id: PlayerId) -> Action {
     }
 }
 
-fn handle_declare_blockers(state: &GameState, player_id: PlayerId) -> Action {
+fn handle_declare_blockers(state: &GameState, player_id: PlayerId) -> Option<Action> {
     println!("  Declare blockers (or 'd' to submit with no blockers):");
 
     // Show attackers
@@ -297,7 +301,7 @@ fn handle_declare_blockers(state: &GameState, player_id: PlayerId) -> Action {
         let input = input.trim();
 
         if input == "d" {
-            return Action::DeclareBlockers(blockers);
+            return Some(Action::DeclareBlockers(blockers));
         }
         if let Some(rest) = input.strip_prefix("b ") {
             let parts: Vec<&str> = rest.split_whitespace().collect();
@@ -315,7 +319,7 @@ fn handle_declare_blockers(state: &GameState, player_id: PlayerId) -> Action {
     }
 }
 
-fn handle_prompt(state: &GameState, prompt: &mtg_types::prompt::EnginePrompt) -> Action {
+fn handle_prompt(state: &GameState, prompt: &mtg_types::prompt::EnginePrompt) -> Option<Action> {
     match &prompt.kind {
         PromptKind::LegendaryChoice { name, options } => {
             println!(
@@ -332,7 +336,9 @@ fn handle_prompt(state: &GameState, prompt: &mtg_types::prompt::EnginePrompt) ->
                 let mut input = String::new();
                 io::stdin().read_line(&mut input).unwrap();
                 if let Ok(id) = input.trim().parse::<u64>() {
-                    return Action::MakeChoice(Choice::ChooseCards(vec![GameObjectId(id)]));
+                    return Some(Action::MakeChoice(Choice::ChooseCards(vec![GameObjectId(
+                        id,
+                    )])));
                 }
                 println!("  Invalid input.");
             }
@@ -344,13 +350,13 @@ fn handle_prompt(state: &GameState, prompt: &mtg_types::prompt::EnginePrompt) ->
                 triggers.len()
             );
             // Auto-order for now
-            Action::MakeChoice(Choice::ChooseOrder(
+            Some(Action::MakeChoice(Choice::ChooseOrder(
                 triggers.iter().map(|t| t.source).collect(),
-            ))
+            )))
         }
         PromptKind::ChooseTargets { .. } => {
             // Auto-skip for now
-            Action::MakeChoice(Choice::ChooseTargets(vec![]))
+            Some(Action::MakeChoice(Choice::ChooseTargets(vec![])))
         }
         PromptKind::CommanderZoneChoice {
             commander_name,
@@ -370,8 +376,8 @@ fn handle_prompt(state: &GameState, prompt: &mtg_types::prompt::EnginePrompt) ->
                 let mut input = String::new();
                 io::stdin().read_line(&mut input).unwrap();
                 match input.trim().to_lowercase().as_str() {
-                    "y" | "yes" => return Action::MakeChoice(Choice::ChooseYesNo(true)),
-                    "n" | "no" => return Action::MakeChoice(Choice::ChooseYesNo(false)),
+                    "y" | "yes" => return Some(Action::MakeChoice(Choice::ChooseYesNo(true))),
+                    "n" | "no" => return Some(Action::MakeChoice(Choice::ChooseYesNo(false))),
                     _ => println!("  Please enter y or n."),
                 }
             }
