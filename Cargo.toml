@@ -5,6 +5,7 @@ members = [
     "crates/mtg-engine",
     "crates/mtg-cards",
     "crates/mtg-cli",
+    "crates/mtg-import",
 ]
 
 [workspace.package]
@@ -22,3 +23,5 @@ rand_chacha = "0.3"
 proptest = "1"
 clap = { version = "4", features = ["derive"] }
 colored = "2"
+rusqlite = { version = "0.32", features = ["bundled"] }
+bincode = "1"
