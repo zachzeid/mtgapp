@@ -339,6 +339,7 @@ fn handle_declare_attackers(
         attackers: attackers.to_vec(),
         blockers: vec![],
         blocker_order: std::collections::HashMap::new(),
+        blockers_declared: false,
     };
     crate::combat::tap_attackers(state, &combat);
     state.combat_state = Some(combat);
@@ -398,6 +399,7 @@ fn handle_declare_blockers(
     {
         let combat = state.combat_state.as_mut().unwrap();
         combat.blockers = blockers.to_vec();
+        combat.blockers_declared = true;
 
         // Auto-order blockers for attackers with 2+ blockers
         let mut blocker_counts: std::collections::HashMap<GameObjectId, Vec<GameObjectId>> =

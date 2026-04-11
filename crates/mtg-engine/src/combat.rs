@@ -13,6 +13,8 @@ pub struct CombatState {
     pub attackers: Vec<(GameObjectId, AttackTarget)>,
     pub blockers: Vec<(GameObjectId, GameObjectId)>,
     pub blocker_order: std::collections::HashMap<GameObjectId, Vec<GameObjectId>>,
+    /// Whether blockers have been declared (even if empty — choosing not to block is a declaration).
+    pub blockers_declared: bool,
 }
 
 pub fn can_attack(state: &GameState, obj_id: GameObjectId) -> Result<(), GameError> {
@@ -461,6 +463,7 @@ mod tests {
             attackers: vec![(attacker_id, AttackTarget::Player(PlayerId(1)))],
             blockers: vec![],
             blocker_order: Default::default(),
+            blockers_declared: false,
         };
 
         let assignments = calculate_combat_damage(&state, &combat);
@@ -495,6 +498,7 @@ mod tests {
             attackers: vec![(attacker_id, AttackTarget::Player(PlayerId(1)))],
             blockers: vec![(blocker_id, attacker_id)],
             blocker_order: Default::default(),
+            blockers_declared: false,
         };
 
         let assignments = calculate_combat_damage(&state, &combat);
@@ -535,6 +539,7 @@ mod tests {
             attackers: vec![(attacker_id, AttackTarget::Player(PlayerId(1)))],
             blockers: vec![(blocker_id, attacker_id)],
             blocker_order: Default::default(),
+            blockers_declared: false,
         };
 
         let assignments = calculate_combat_damage(&state, &combat);
@@ -556,6 +561,7 @@ mod tests {
             attackers: vec![(attacker_id, AttackTarget::Player(PlayerId(1)))],
             blockers: vec![],
             blocker_order: Default::default(),
+            blockers_declared: false,
         };
 
         let assignments = calculate_combat_damage(&state, &combat);
@@ -575,6 +581,7 @@ mod tests {
             attackers: vec![(attacker_id, AttackTarget::Player(PlayerId(1)))],
             blockers: vec![],
             blocker_order: Default::default(),
+            blockers_declared: false,
         };
 
         tap_attackers(&mut state, &combat);

@@ -14,16 +14,21 @@ pub fn get_player_action(state: &GameState, player_id: PlayerId) -> Action {
         }
     }
 
-    // Combat: Declare Attackers
+    // Combat: Declare Attackers (only if not yet declared this step)
     if state.turn_phase.step == mtg_engine::turn::Step::DeclareAttackers
         && state.turn_order[state.active_player_index] == player_id
+        && state.combat_state.is_none()
     {
         return handle_declare_attackers(state, player_id);
     }
 
-    // Combat: Declare Blockers
+    // Combat: Declare Blockers (only if attackers declared but no blockers yet)
     if state.turn_phase.step == mtg_engine::turn::Step::DeclareBlockers
         && state.turn_order[state.active_player_index] != player_id
+        && state
+            .combat_state
+            .as_ref()
+            .is_some_and(|c| !c.blockers_declared && !c.attackers.is_empty())
     {
         return handle_declare_blockers(state, player_id);
     }

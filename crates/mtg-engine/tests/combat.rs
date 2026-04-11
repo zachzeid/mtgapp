@@ -105,6 +105,7 @@ fn test_rule_702_19c_trample_excess_damage() {
         attackers: vec![(atk_id, AttackTarget::Player(PlayerId(1)))],
         blockers: vec![(blk_id, atk_id)],
         blocker_order: Default::default(),
+        blockers_declared: false,
     };
 
     let assignments = calculate_combat_damage(&state, &combat);
@@ -129,6 +130,7 @@ fn test_rule_702_2b_deathtouch_one_damage_lethal() {
         attackers: vec![(atk_id, AttackTarget::Player(PlayerId(1)))],
         blockers: vec![(blk_id, atk_id)],
         blocker_order: Default::default(),
+        blockers_declared: false,
     };
 
     let assignments = calculate_combat_damage(&state, &combat);
@@ -151,6 +153,7 @@ fn test_rule_702_15_lifelink_gains_life() {
         attackers: vec![(atk_id, AttackTarget::Player(PlayerId(1)))],
         blockers: vec![],
         blocker_order: Default::default(),
+        blockers_declared: false,
     };
 
     let assignments = calculate_combat_damage(&state, &combat);
@@ -169,6 +172,7 @@ fn test_rule_702_20_vigilance_no_tap() {
         attackers: vec![(atk_id, AttackTarget::Player(PlayerId(1)))],
         blockers: vec![],
         blocker_order: Default::default(),
+        blockers_declared: false,
     };
 
     tap_attackers(&mut state, &combat);
