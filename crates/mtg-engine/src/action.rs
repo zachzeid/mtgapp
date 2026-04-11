@@ -61,6 +61,12 @@ pub fn apply_action(
                 handle_make_choice(&mut new_state, player_id, choice)?;
             }
             Action::Concede => handle_concede(&mut new_state, player_id)?,
+            Action::DeclareAttackers(attackers) => {
+                handle_declare_attackers(&mut new_state, player_id, attackers)?;
+            }
+            Action::DeclareBlockers(blockers) => {
+                handle_declare_blockers(&mut new_state, player_id, blockers)?;
+            }
             _ => return Err(GameError::IllegalAction(action.clone())),
         }
     }
@@ -96,10 +102,36 @@ fn handle_pass_priority(state: &mut GameState, player_id: PlayerId) -> Result<()
     let all_passed = priority::pass_priority(state);
 
     if all_passed {
+        // Check if we need to resolve combat damage
+        if (state.turn_phase.step == crate::turn::Step::CombatDamage
+            || state.turn_phase.step == crate::turn::Step::FirstStrikeDamage)
+            && state.stack.is_empty()
+        {
+            resolve_combat_damage(state)?;
+            // After damage, run SBAs and triggers
+            loop {
+                let sbas = sba::check_state_based_actions(state);
+                if sbas.is_empty() {
+                    break;
+                }
+                apply_state_based_actions(state, &sbas);
+            }
+            crate::triggers::post_resolution_trigger_loop(state);
+            // Advance to next step
+            let turn_over = priority::advance_step(state);
+            if turn_over {
+                priority::start_next_turn(state);
+                // Advance through the new turn's Untap step to Upkeep (with priority)
+                priority::advance_step(state);
+            }
+            return Ok(());
+        }
+
         if state.stack.is_empty() {
             let turn_over = priority::advance_step(state);
             if turn_over {
                 priority::start_next_turn(state);
+                priority::advance_step(state);
             }
         } else {
             // Resolve top of stack
@@ -261,6 +293,195 @@ fn handle_make_choice(
             Ok(())
         }
     }
+}
+
+fn handle_declare_attackers(
+    state: &mut GameState,
+    player_id: PlayerId,
+    attackers: &[(GameObjectId, mtg_types::action::AttackTarget)],
+) -> Result<(), GameError> {
+    // Must have priority
+    let holder = state
+        .priority_holder()
+        .ok_or(GameError::NoPriority(player_id))?;
+    if holder != player_id {
+        return Err(GameError::NoPriority(player_id));
+    }
+    // Must be DeclareAttackers step
+    if state.turn_phase.step != crate::turn::Step::DeclareAttackers {
+        return Err(GameError::IllegalAction(
+            mtg_types::action::Action::DeclareAttackers(attackers.to_vec()),
+        ));
+    }
+    // Must be active player
+    let active = state.turn_order[state.active_player_index];
+    if player_id != active {
+        return Err(GameError::NotYourTurn(player_id));
+    }
+
+    // Validate each attacker
+    for &(obj_id, _) in attackers {
+        crate::combat::can_attack(state, obj_id)?;
+        // Verify the attacker is controlled by this player
+        if let Some(obj) = state.objects.get(&obj_id) {
+            let stats = crate::effects::calculate_effective_stats(state, obj_id);
+            let controller = stats.map(|s| s.controller).unwrap_or(obj.controller);
+            if controller != player_id {
+                return Err(GameError::IllegalAction(
+                    mtg_types::action::Action::DeclareAttackers(attackers.to_vec()),
+                ));
+            }
+        }
+    }
+
+    // Create combat state and tap attackers
+    let combat = crate::combat::CombatState {
+        attackers: attackers.to_vec(),
+        blockers: vec![],
+        blocker_order: std::collections::HashMap::new(),
+    };
+    crate::combat::tap_attackers(state, &combat);
+    state.combat_state = Some(combat);
+
+    priority::reset_passes(state);
+    Ok(())
+}
+
+fn handle_declare_blockers(
+    state: &mut GameState,
+    player_id: PlayerId,
+    blockers: &[(GameObjectId, GameObjectId)],
+) -> Result<(), GameError> {
+    // Must have priority
+    let holder = state
+        .priority_holder()
+        .ok_or(GameError::NoPriority(player_id))?;
+    if holder != player_id {
+        return Err(GameError::NoPriority(player_id));
+    }
+    // Must be DeclareBlockers step
+    if state.turn_phase.step != crate::turn::Step::DeclareBlockers {
+        return Err(GameError::IllegalAction(
+            mtg_types::action::Action::DeclareBlockers(blockers.to_vec()),
+        ));
+    }
+    // Must NOT be the active player (defending player blocks)
+    let active = state.turn_order[state.active_player_index];
+    if player_id == active {
+        return Err(GameError::IllegalAction(
+            mtg_types::action::Action::DeclareBlockers(blockers.to_vec()),
+        ));
+    }
+
+    // Validate each blocker
+    for &(blocker_id, attacker_id) in blockers {
+        crate::combat::can_block(state, blocker_id, attacker_id)?;
+        // Verify blocker is controlled by this player
+        if let Some(obj) = state.objects.get(&blocker_id) {
+            let stats = crate::effects::calculate_effective_stats(state, blocker_id);
+            let controller = stats.map(|s| s.controller).unwrap_or(obj.controller);
+            if controller != player_id {
+                return Err(GameError::InvalidBlocker(
+                    "blocker not controlled by declaring player".to_string(),
+                ));
+            }
+        }
+    }
+
+    // Store blockers on combat state
+    if state.combat_state.is_none() {
+        return Err(GameError::IllegalAction(
+            mtg_types::action::Action::DeclareBlockers(blockers.to_vec()),
+        ));
+    }
+
+    {
+        let combat = state.combat_state.as_mut().unwrap();
+        combat.blockers = blockers.to_vec();
+
+        // Auto-order blockers for attackers with 2+ blockers
+        let mut blocker_counts: std::collections::HashMap<GameObjectId, Vec<GameObjectId>> =
+            std::collections::HashMap::new();
+        for &(blocker_id, attacker_id) in blockers {
+            blocker_counts
+                .entry(attacker_id)
+                .or_default()
+                .push(blocker_id);
+        }
+        for (attacker_id, blocker_list) in blocker_counts {
+            if blocker_list.len() >= 2 {
+                combat.blocker_order.insert(attacker_id, blocker_list);
+            }
+        }
+    }
+
+    // Validate menace — clone combat to satisfy borrow checker
+    let combat_snapshot = state.combat_state.as_ref().unwrap().clone();
+    crate::combat::validate_menace(state, &combat_snapshot)?;
+
+    priority::reset_passes(state);
+    Ok(())
+}
+
+fn resolve_combat_damage(state: &mut GameState) -> Result<(), GameError> {
+    let combat = match &state.combat_state {
+        Some(c) => c.clone(),
+        None => return Ok(()), // no combat happening
+    };
+
+    let is_first_strike_step = state.turn_phase.step == crate::turn::Step::FirstStrikeDamage;
+
+    let mut assignments = crate::combat::calculate_combat_damage(state, &combat);
+
+    if is_first_strike_step {
+        // Only creatures with first strike or double strike deal damage
+        assignments.retain(|a| {
+            let stats = crate::effects::calculate_effective_stats(state, a.source);
+            stats.is_some_and(|s| {
+                s.keywords
+                    .contains(&mtg_types::ability::KeywordAbility::FirstStrike)
+                    || s.keywords
+                        .contains(&mtg_types::ability::KeywordAbility::DoubleStrike)
+            })
+        });
+    } else {
+        // Regular damage step: check if there was a first strike step
+        let had_first_strike = combat.attackers.iter().any(|&(id, _)| {
+            crate::effects::calculate_effective_stats(state, id).is_some_and(|s| {
+                s.keywords
+                    .contains(&mtg_types::ability::KeywordAbility::FirstStrike)
+                    || s.keywords
+                        .contains(&mtg_types::ability::KeywordAbility::DoubleStrike)
+            })
+        }) || combat.blockers.iter().any(|&(id, _)| {
+            crate::effects::calculate_effective_stats(state, id).is_some_and(|s| {
+                s.keywords
+                    .contains(&mtg_types::ability::KeywordAbility::FirstStrike)
+                    || s.keywords
+                        .contains(&mtg_types::ability::KeywordAbility::DoubleStrike)
+            })
+        });
+
+        if had_first_strike {
+            // Filter out creatures with ONLY first strike (they already dealt damage)
+            // Keep: no first/double strike (haven't dealt yet), double strike (deal again)
+            assignments.retain(|a| {
+                let stats = crate::effects::calculate_effective_stats(state, a.source);
+                stats.is_none_or(|s| {
+                    let has_first = s
+                        .keywords
+                        .contains(&mtg_types::ability::KeywordAbility::FirstStrike);
+                    let has_double = s
+                        .keywords
+                        .contains(&mtg_types::ability::KeywordAbility::DoubleStrike);
+                    !has_first || has_double // keep if no first strike, or has double strike
+                })
+            });
+        }
+    }
+
+    crate::combat::apply_combat_damage(state, &assignments);
+    Ok(())
 }
 
 fn apply_state_based_actions(state: &mut GameState, sbas: &[sba::StateBasedAction]) {
