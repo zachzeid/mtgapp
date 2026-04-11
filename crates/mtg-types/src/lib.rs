@@ -10,6 +10,7 @@ pub mod error;
 pub mod event;
 pub mod format;
 pub mod mana;
+pub mod metadata;
 pub mod object;
 pub mod player;
 pub mod prompt;
