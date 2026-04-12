@@ -45,7 +45,10 @@ export default function DeckBuilder() {
   const [generating, setGenerating] = useState(false)
   const [saveMessage, setSaveMessage] = useState('')
 
-  const { currentDeck, addCard, removeCard, setDeck, setDeckName, saveDeck, loadDeck, newDeck, savedDecks, loadSavedDecks } = useDeckStore()
+  const [renamingIndex, setRenamingIndex] = useState<number | null>(null)
+  const [renameValue, setRenameValue] = useState('')
+
+  const { currentDeck, addCard, removeCard, setDeck, setDeckName, saveDeck, loadDeck, deleteDeck, renameDeck, newDeck, savedDecks, loadSavedDecks } = useDeckStore()
 
   useEffect(() => {
     loadSavedDecks()
@@ -194,12 +197,15 @@ export default function DeckBuilder() {
           {savedDecks.length > 0 && (
             <select
               className="bg-[#0a0a15] border border-[#444] text-white text-sm px-2 py-1 rounded"
-              onChange={(e) => loadDeck(Number(e.target.value))}
-              defaultValue=""
+              onChange={(e) => {
+                const idx = Number(e.target.value)
+                if (idx >= 0) loadDeck(idx)
+              }}
+              value=""
             >
               <option value="" disabled>Load deck...</option>
               {savedDecks.map((d, i) => (
-                <option key={i} value={i}>{d.name} ({d.cards.length})</option>
+                <option key={i} value={i}>{d.name || 'Untitled'} ({d.cards.length})</option>
               ))}
             </select>
           )}
@@ -293,14 +299,15 @@ export default function DeckBuilder() {
         <div className="flex-1 flex flex-col min-w-[320px] max-w-[450px] min-h-0">
           {/* Deck header */}
           <div className="p-3 bg-[#1a1a2e] border-b border-[#333]">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <input
                 type="text"
                 value={currentDeck.name}
                 onChange={(e) => setDeckName(e.target.value)}
-                className="bg-transparent text-white font-bold text-lg outline-none border-b border-transparent focus:border-[#c9a227]"
+                placeholder="Deck name (auto-generated if empty)"
+                className="flex-1 bg-transparent text-white font-bold text-lg outline-none border-b border-transparent focus:border-[#c9a227] placeholder:text-gray-600 placeholder:font-normal placeholder:text-sm"
               />
-              <span className={`text-sm ${currentDeck.cards.length > maxDeckSize ? 'text-red-400 font-bold' : currentDeck.cards.length === maxDeckSize ? 'text-green-400' : 'text-gray-400'}`}>
+              <span className={`text-sm whitespace-nowrap ${currentDeck.cards.length > maxDeckSize ? 'text-red-400 font-bold' : currentDeck.cards.length === maxDeckSize ? 'text-green-400' : 'text-gray-400'}`}>
                 {currentDeck.cards.length}/{maxDeckSize}
               </span>
             </div>
@@ -431,6 +438,62 @@ export default function DeckBuilder() {
               {saveMessage || 'Save Deck'}
             </button>
           </div>
+
+          {/* Saved decks management */}
+          {savedDecks.length > 0 && (
+            <div className="border-t border-[#333] max-h-[150px] overflow-y-auto">
+              <div className="px-3 py-1 text-xs text-gray-500 font-bold bg-[#12122a]">Saved Decks</div>
+              {savedDecks.map((deck, i) => (
+                <div key={i} className="flex items-center gap-1 px-2 py-1 hover:bg-[#1a1a2e] group text-xs">
+                  {renamingIndex === i ? (
+                    <input
+                      autoFocus
+                      value={renameValue}
+                      onChange={(e) => setRenameValue(e.target.value)}
+                      onBlur={() => {
+                        if (renameValue.trim()) renameDeck(i, renameValue.trim())
+                        setRenamingIndex(null)
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          if (renameValue.trim()) renameDeck(i, renameValue.trim())
+                          setRenamingIndex(null)
+                        }
+                        if (e.key === 'Escape') setRenamingIndex(null)
+                      }}
+                      className="flex-1 bg-[#0a0a15] border border-[#c9a227] text-white px-1 py-0.5 rounded text-xs outline-none"
+                    />
+                  ) : (
+                    <button
+                      onClick={() => loadDeck(i)}
+                      className="flex-1 text-left text-gray-300 hover:text-white truncate"
+                    >
+                      {deck.name || 'Untitled'} <span className="text-gray-600">({deck.cards.length})</span>
+                    </button>
+                  )}
+                  <button
+                    onClick={() => {
+                      setRenamingIndex(i)
+                      setRenameValue(deck.name)
+                    }}
+                    className="text-gray-600 hover:text-[#c9a227] opacity-0 group-hover:opacity-100"
+                    title="Rename"
+                  >
+                    ✏️
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (confirm(`Delete "${deck.name || 'Untitled'}"?`)) deleteDeck(i)
+                    }}
+                    className="text-gray-600 hover:text-red-400 opacity-0 group-hover:opacity-100"
+                    title="Delete"
+                  >
+                    🗑️
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

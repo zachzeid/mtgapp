@@ -10,6 +10,8 @@ interface DeckState {
   setDeckName: (name: string) => void
   saveDeck: () => void
   loadDeck: (index: number) => void
+  deleteDeck: (index: number) => void
+  renameDeck: (index: number, newName: string) => void
   newDeck: () => void
   loadSavedDecks: () => void
 }
@@ -17,11 +19,15 @@ interface DeckState {
 const STORAGE_KEY = 'mtg-arena-decks'
 
 const emptyDeck = (): SavedDeck => ({
-  name: 'New Deck',
+  name: '',
   cards: [],
   format: 'standard',
   created: new Date().toISOString(),
 })
+
+function persistDecks(decks: SavedDeck[]) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(decks))
+}
 
 export const useDeckStore = create<DeckState>((set, get) => ({
   currentDeck: emptyDeck(),
@@ -51,19 +57,52 @@ export const useDeckStore = create<DeckState>((set, get) => ({
 
   saveDeck: () => {
     const { currentDeck, savedDecks } = get()
-    const existing = savedDecks.findIndex((d) => d.name === currentDeck.name)
+    // If no name, generate one from the cards
+    let deckToSave = currentDeck
+    if (!deckToSave.name.trim()) {
+      deckToSave = { ...deckToSave, name: generateDeckName(deckToSave) }
+      set({ currentDeck: deckToSave })
+    }
+    const existing = savedDecks.findIndex((d) => d.name === deckToSave.name)
     const updated =
       existing >= 0
-        ? savedDecks.map((d, i) => (i === existing ? currentDeck : d))
-        : [...savedDecks, currentDeck]
+        ? savedDecks.map((d, i) => (i === existing ? deckToSave : d))
+        : [...savedDecks, deckToSave]
     set({ savedDecks: updated })
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
+    persistDecks(updated)
   },
 
   loadDeck: (index) => {
     const { savedDecks } = get()
     if (savedDecks[index]) {
       set({ currentDeck: { ...savedDecks[index] } })
+    }
+  },
+
+  deleteDeck: (index) => {
+    const { savedDecks, currentDeck } = get()
+    const deleted = savedDecks[index]
+    const updated = savedDecks.filter((_, i) => i !== index)
+    set({ savedDecks: updated })
+    persistDecks(updated)
+    // If the deleted deck was loaded, clear it
+    if (deleted && deleted.name === currentDeck.name) {
+      set({ currentDeck: emptyDeck() })
+    }
+  },
+
+  renameDeck: (index, newName) => {
+    const { savedDecks, currentDeck } = get()
+    if (!savedDecks[index]) return
+    const oldName = savedDecks[index].name
+    const updated = savedDecks.map((d, i) =>
+      i === index ? { ...d, name: newName } : d
+    )
+    set({ savedDecks: updated })
+    persistDecks(updated)
+    // If the renamed deck is currently loaded, update the name
+    if (currentDeck.name === oldName) {
+      set({ currentDeck: { ...currentDeck, name: newName } })
     }
   },
 
@@ -80,3 +119,40 @@ export const useDeckStore = create<DeckState>((set, get) => ({
     }
   },
 }))
+
+/** Generate a deck name from its card contents */
+function generateDeckName(deck: SavedDeck): string {
+  const basicLands = ['Forest', 'Island', 'Mountain', 'Plains', 'Swamp']
+  const colorMap: Record<string, string> = {
+    Forest: 'Green',
+    Island: 'Blue',
+    Mountain: 'Red',
+    Plains: 'White',
+    Swamp: 'Black',
+  }
+
+  // Detect colors from lands
+  const colors = new Set<string>()
+  for (const card of deck.cards) {
+    if (colorMap[card]) {
+      colors.add(colorMap[card])
+    }
+  }
+
+  // Find the most common non-land card
+  const counts: Record<string, number> = {}
+  for (const card of deck.cards) {
+    if (!basicLands.includes(card)) {
+      counts[card] = (counts[card] || 0) + 1
+    }
+  }
+  const topCard = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]
+
+  const colorStr = colors.size > 0
+    ? Array.from(colors).sort().join('/')
+    : 'Colorless'
+
+  const feature = topCard ? topCard[0] : 'Deck'
+
+  return `${colorStr} ${feature}`
+}
