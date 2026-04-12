@@ -14,6 +14,19 @@ pub async fn run_ai_websocket_client(
     room_code: &str,
     config: AiConfig,
     deck: Vec<String>,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    // Wrapper to convert non-Send errors
+    match run_ai_inner(server_url, room_code, config, deck).await {
+        Ok(()) => Ok(()),
+        Err(e) => Err(e.to_string().into()),
+    }
+}
+
+async fn run_ai_inner(
+    server_url: &str,
+    room_code: &str,
+    config: AiConfig,
+    deck: Vec<String>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let url = format!("{}/ws/game/{}", server_url, room_code);
     println!("AI connecting to {}...", url);

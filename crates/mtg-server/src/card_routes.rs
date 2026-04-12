@@ -445,7 +445,8 @@ async fn generate_deck(
     };
 
     // Build card type lookup
-    let mut card_types_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut card_types_map: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
     for card_name in &deck_cards {
         if !card_types_map.contains_key(card_name) {
             // Look up the card in the store
