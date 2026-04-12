@@ -9,6 +9,7 @@ mtg-engine = { path = "../mtg-engine" }
 mtg-cards = { path = "../mtg-cards" }
 aws-config = { workspace = true }
 aws-sdk-bedrockruntime = { workspace = true }
+aws-smithy-types = { workspace = true }
 tokio = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
