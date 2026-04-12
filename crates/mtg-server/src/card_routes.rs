@@ -103,6 +103,8 @@ async fn search_cards(
     };
 
     let mut results: Vec<&Card> = store.search(&query);
+    // Filter out Alchemy (A-) and other digital-only cards that lack Scryfall images
+    results.retain(|c| !c.name.starts_with("A-"));
     // Sort by name for consistent pagination
     results.sort_by(|a, b| a.name.cmp(&b.name));
 
@@ -174,7 +176,7 @@ async fn autocomplete(
         .card_store
         .all_cards()
         .values()
-        .filter(|card| card.name.to_lowercase().starts_with(&query))
+        .filter(|card| !card.name.starts_with("A-") && card.name.to_lowercase().starts_with(&query))
         .take(10)
         .map(|card| AutocompleteSuggestion {
             id: card.id.0 as i64,
