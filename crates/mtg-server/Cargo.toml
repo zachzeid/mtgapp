@@ -1,0 +1,16 @@
+[package]
+name = "mtg-server"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+mtg-types = { path = "../mtg-types" }
+mtg-engine = { path = "../mtg-engine" }
+mtg-cards = { path = "../mtg-cards" }
+mtg-ai = { path = "../mtg-ai" }
+axum = { workspace = true }
+tower-http = { workspace = true }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
