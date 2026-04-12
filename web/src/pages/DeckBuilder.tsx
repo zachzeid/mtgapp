@@ -164,18 +164,59 @@ export default function DeckBuilder() {
     return () => observerRef.current?.disconnect()
   }, [hasMore, loading, loadMore])
 
+  const basicLands = ['Forest', 'Island', 'Mountain', 'Plains', 'Swamp']
+  const isCommander = currentDeck.format === 'commander'
+  const maxDeckSize = isCommander ? 100 : 60
+  const maxCopies = isCommander ? 1 : 4
+
+  // Build card type lookup from search results
+  const [cardTypeCache, setCardTypeCache] = useState<Record<string, string>>({})
+  useEffect(() => {
+    const newCache: Record<string, string> = { ...cardTypeCache }
+    for (const card of results) {
+      if (!newCache[card.name]) {
+        newCache[card.name] = card.type_line
+      }
+    }
+    // Basic lands
+    for (const land of ['Forest', 'Island', 'Mountain', 'Plains', 'Swamp']) {
+      newCache[land] = 'Basic Land'
+    }
+    setCardTypeCache(newCache)
+  }, [results])
+
   // Group deck cards by name with count
   const grouped = currentDeck.cards.reduce<Record<string, number>>((acc, name) => {
     acc[name] = (acc[name] || 0) + 1
     return acc
   }, {})
 
-  // Deck validation
-  const isCommander = currentDeck.format === 'commander'
-  const maxDeckSize = isCommander ? 100 : 60
-  const maxCopies = isCommander ? 1 : 4
-  const basicLands = ['Forest', 'Island', 'Mountain', 'Plains', 'Swamp']
+  // Group by card type category
+  const getCategory = (name: string): string => {
+    const typeLine = cardTypeCache[name] || ''
+    const tl = typeLine.toLowerCase()
+    if (basicLands.includes(name)) return 'Lands'
+    if (tl.includes('land')) return 'Lands'
+    if (tl.includes('legendary creature') && isCommander && grouped[name] === 1 &&
+        currentDeck.cards.indexOf(name) === 0) return 'Commander'
+    if (tl.includes('creature')) return 'Creatures'
+    if (tl.includes('instant')) return 'Instants'
+    if (tl.includes('sorcery')) return 'Sorceries'
+    if (tl.includes('enchantment')) return 'Enchantments'
+    if (tl.includes('artifact')) return 'Artifacts'
+    if (tl.includes('planeswalker')) return 'Planeswalkers'
+    return 'Other'
+  }
 
+  const categoryOrder = ['Commander', 'Creatures', 'Instants', 'Sorceries', 'Enchantments', 'Artifacts', 'Planeswalkers', 'Lands', 'Other']
+  const categorized = Object.entries(grouped).reduce<Record<string, [string, number][]>>((acc, [name, count]) => {
+    const cat = getCategory(name)
+    if (!acc[cat]) acc[cat] = []
+    acc[cat].push([name, count])
+    return acc
+  }, {})
+
+  // Deck validation
   const deckErrors: string[] = []
   if (currentDeck.cards.length > maxDeckSize) {
     deckErrors.push(`Too many cards: ${currentDeck.cards.length}/${maxDeckSize}`)
@@ -415,25 +456,22 @@ export default function DeckBuilder() {
             </button>
           </div>
 
-          {/* Card list */}
+          {/* Card list — grouped by type */}
           <div className="flex-1 overflow-y-auto p-2 text-sm min-h-0">
             {Object.entries(grouped).length === 0 ? (
               <div className="text-gray-500 text-center mt-8">Click cards to add them to your deck</div>
             ) : (
-              <>
-                {/* Spells */}
-                {Object.entries(grouped)
-                  .filter(([name]) => !['Forest', 'Island', 'Mountain', 'Plains', 'Swamp'].includes(name))
-                  .sort(([a], [b]) => a.localeCompare(b))
-                  .length > 0 && (
-                  <>
-                    <div className="text-[#c9a227] text-xs font-bold mb-1 mt-1">
-                      Spells ({Object.entries(grouped).filter(([name]) => !['Forest', 'Island', 'Mountain', 'Plains', 'Swamp'].includes(name)).reduce((sum, [, c]) => sum + c, 0)})
-                    </div>
-                    {Object.entries(grouped)
-                      .filter(([name]) => !['Forest', 'Island', 'Mountain', 'Plains', 'Swamp'].includes(name))
-                      .sort(([a], [b]) => a.localeCompare(b))
-                      .map(([name, count]) => (
+              categoryOrder
+                .filter(cat => categorized[cat] && categorized[cat].length > 0)
+                .map(cat => {
+                  const cards = categorized[cat]
+                  const catCount = cards.reduce((sum, [, c]) => sum + c, 0)
+                  return (
+                    <div key={cat} className="mb-2">
+                      <div className="text-[#c9a227] text-xs font-bold mb-0.5 mt-1">
+                        {cat} ({catCount})
+                      </div>
+                      {cards.sort(([a], [b]) => a.localeCompare(b)).map(([name, count]) => (
                         <div
                           key={name}
                           className="flex items-center justify-between py-0.5 px-2 hover:bg-[#1a1a2e] rounded cursor-pointer group"
@@ -446,35 +484,9 @@ export default function DeckBuilder() {
                           <span className="text-red-400 opacity-0 group-hover:opacity-100 text-xs">-</span>
                         </div>
                       ))}
-                  </>
-                )}
-                {/* Lands */}
-                {Object.entries(grouped)
-                  .filter(([name]) => ['Forest', 'Island', 'Mountain', 'Plains', 'Swamp'].includes(name))
-                  .length > 0 && (
-                  <>
-                    <div className="text-[#c9a227] text-xs font-bold mb-1 mt-3">
-                      Lands ({Object.entries(grouped).filter(([name]) => ['Forest', 'Island', 'Mountain', 'Plains', 'Swamp'].includes(name)).reduce((sum, [, c]) => sum + c, 0)})
                     </div>
-                    {Object.entries(grouped)
-                      .filter(([name]) => ['Forest', 'Island', 'Mountain', 'Plains', 'Swamp'].includes(name))
-                      .sort(([a], [b]) => a.localeCompare(b))
-                      .map(([name, count]) => (
-                        <div
-                          key={name}
-                          className="flex items-center justify-between py-0.5 px-2 hover:bg-[#1a1a2e] rounded cursor-pointer group"
-                          onClick={() => removeCard(name)}
-                        >
-                          <span>
-                            <span className="text-[#c9a227] mr-1">{count}x</span>
-                            {name}
-                          </span>
-                          <span className="text-red-400 opacity-0 group-hover:opacity-100 text-xs">-</span>
-                        </div>
-                      ))}
-                  </>
-                )}
-              </>
+                  )
+                })
             )}
           </div>
 
