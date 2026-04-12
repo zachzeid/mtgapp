@@ -139,6 +139,8 @@ fn map_card(id: CardId, raw: &MtgjsonCard) -> Card {
     let keywords: Vec<KeywordAbility> =
         raw.keywords.iter().filter_map(|s| map_keyword(s)).collect();
 
+    let abilities = build_intrinsic_abilities(&subtypes);
+
     Card {
         id,
         name: raw.name.clone(),
@@ -152,8 +154,45 @@ fn map_card(id: CardId, raw: &MtgjsonCard) -> Card {
         loyalty: raw.loyalty.as_deref().and_then(parse_pt),
         color_identity,
         keywords,
-        abilities: Vec::new(),
+        abilities,
     }
+}
+
+/// Basic lands have intrinsic mana abilities based on their land subtype (rule 305.6).
+fn build_intrinsic_abilities(subtypes: &[String]) -> Vec<mtg_types::ability::AbilityDef> {
+    let mut abilities = Vec::new();
+    for subtype in subtypes {
+        let color = match subtype.as_str() {
+            "Forest" => Some(Color::Green),
+            "Island" => Some(Color::Blue),
+            "Mountain" => Some(Color::Red),
+            "Plains" => Some(Color::White),
+            "Swamp" => Some(Color::Black),
+            _ => None,
+        };
+        if let Some(c) = color {
+            let letter = match c {
+                Color::White => 'W',
+                Color::Blue => 'U',
+                Color::Black => 'B',
+                Color::Red => 'R',
+                Color::Green => 'G',
+            };
+            abilities.push(mtg_types::ability::AbilityDef::Activated(
+                mtg_types::ability::ActivatedAbility {
+                    mana_cost: ManaCost::new(),
+                    tap_cost: true,
+                    additional_costs: vec![],
+                    effect: mtg_types::effect::Effect::AddMana {
+                        player: mtg_types::effect::PlayerRef::Controller,
+                        mana: ManaCost::parse(&format!("{{{}}}", letter)).unwrap(),
+                    },
+                    target: None,
+                },
+            ));
+        }
+    }
+    abilities
 }
 
 fn map_metadata(card_id: CardId, raw: &MtgjsonCard, set_name: &str) -> CardMetadata {
