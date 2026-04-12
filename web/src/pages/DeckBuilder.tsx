@@ -28,7 +28,9 @@ export default function DeckBuilder() {
   const [query, setQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState('')
   const [colorFilter, setColorFilter] = useState('')
-  const [setFilter, setSetFilter] = useState('')
+  const [setFilter, setSetFilter] = useState<string[]>([])
+  const [setDropdownOpen, setSetDropdownOpen] = useState(false)
+  const [setSearch, setSetSearch] = useState('')
   const [results, setResults] = useState<CardSearchResult[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
@@ -57,6 +59,19 @@ export default function DeckBuilder() {
   useEffect(() => {
     fetchSets().then(setSets).catch(() => {})
   }, [])
+
+  // Close set dropdown when clicking outside
+  useEffect(() => {
+    if (!setDropdownOpen) return
+    const handler = (e: MouseEvent) => {
+      const target = e.target as HTMLElement
+      if (!target.closest('.set-dropdown-container')) {
+        setSetDropdownOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [setDropdownOpen])
 
   const generateDeck = async () => {
     setGenerating(true)
@@ -87,7 +102,7 @@ export default function DeckBuilder() {
         name: query || undefined,
         type: typeFilter || undefined,
         color: colorFilter || undefined,
-        set: setFilter || undefined,
+        set: setFilter.length > 0 ? setFilter.join(',') : undefined,
         page: 1,
         limit: 40,
       })
@@ -111,7 +126,7 @@ export default function DeckBuilder() {
         name: query || undefined,
         type: typeFilter || undefined,
         color: colorFilter || undefined,
-        set: setFilter || undefined,
+        set: setFilter.length > 0 ? setFilter.join(',') : undefined,
         page: nextPage,
         limit: 40,
       })
@@ -251,16 +266,64 @@ export default function DeckBuilder() {
               <option value="R">Red</option>
               <option value="G">Green</option>
             </select>
-            <select
-              value={setFilter}
-              onChange={(e) => setSetFilter(e.target.value)}
-              className="bg-[#0a0a15] border border-[#444] text-white text-sm px-2 py-1 rounded max-w-[150px]"
-            >
-              <option value="">All Sets</option>
-              {sets.map(s => (
-                <option key={s.code} value={s.code}>{s.name}</option>
-              ))}
-            </select>
+            <div className="relative set-dropdown-container">
+              <button
+                onClick={() => setSetDropdownOpen(!setDropdownOpen)}
+                className="bg-[#0a0a15] border border-[#444] text-white text-sm px-2 py-1 rounded flex items-center gap-1 min-w-[120px]"
+              >
+                {setFilter.length === 0
+                  ? 'All Sets'
+                  : `${setFilter.length} set${setFilter.length > 1 ? 's' : ''}`}
+                <span className="text-xs">▾</span>
+              </button>
+              {setDropdownOpen && (
+                <div className="absolute top-full right-0 mt-1 bg-[#1a1a2e] border border-[#444] rounded shadow-xl z-50 w-[250px] max-h-[400px] flex flex-col">
+                  <div className="p-2 border-b border-[#333]">
+                    <input
+                      autoFocus
+                      type="text"
+                      placeholder="Search sets..."
+                      value={setSearch}
+                      onChange={(e) => setSetSearch(e.target.value)}
+                      className="w-full bg-[#0a0a15] border border-[#444] text-white text-sm px-2 py-1 rounded outline-none focus:border-[#c9a227]"
+                    />
+                  </div>
+                  {setFilter.length > 0 && (
+                    <button
+                      onClick={() => setSetFilter([])}
+                      className="px-3 py-1 text-xs text-red-400 hover:bg-[#0a0a15] text-left border-b border-[#333]"
+                    >
+                      Clear all ({setFilter.length})
+                    </button>
+                  )}
+                  <div className="overflow-y-auto flex-1">
+                    {sets
+                      .filter(s => s.name.toLowerCase().includes(setSearch.toLowerCase()))
+                      .map(s => (
+                        <label
+                          key={s.code}
+                          className="flex items-center gap-2 px-3 py-1 hover:bg-[#0a0a15] cursor-pointer text-sm"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={setFilter.includes(s.code)}
+                            onChange={() => {
+                              setSetFilter(prev =>
+                                prev.includes(s.code)
+                                  ? prev.filter(c => c !== s.code)
+                                  : [...prev, s.code]
+                              )
+                            }}
+                            className="accent-[#c9a227]"
+                          />
+                          <span className="text-gray-300 truncate">{s.name}</span>
+                          <span className="text-gray-600 text-xs ml-auto">{s.code.toUpperCase()}</span>
+                        </label>
+                      ))}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Results info */}

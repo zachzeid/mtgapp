@@ -108,14 +108,22 @@ async fn search_cards(
     // Filter out Alchemy (A-) and other digital-only cards that lack Scryfall images
     results.retain(|c| !c.name.starts_with("A-"));
 
-    // Filter by set if specified
-    if let Some(ref set_code) = params.set {
-        let set_lower = set_code.to_lowercase();
-        results.retain(|card| {
-            rm.card_store.get_metadata(card.id)
-                .map(|metas| metas.iter().any(|m| m.set_code.to_lowercase() == set_lower))
-                .unwrap_or(false)
-        });
+    // Filter by set(s) if specified — supports comma-separated codes
+    if let Some(ref set_param) = params.set {
+        let set_codes: Vec<String> = set_param
+            .split(',')
+            .map(|s| s.trim().to_lowercase())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if !set_codes.is_empty() {
+            results.retain(|card| {
+                rm.card_store.get_metadata(card.id).is_some_and(|metas| {
+                    metas
+                        .iter()
+                        .any(|m| set_codes.contains(&m.set_code.to_lowercase()))
+                })
+            });
+        }
     }
 
     // Sort by name for consistent pagination
@@ -211,8 +219,9 @@ struct GenerateDeckParams {
 struct GeneratedDeck {
     name: String,
     format: String,
-    cards: Vec<String>, // card names with duplicates
+    cards: Vec<String>,
     card_count: usize,
+    commander: Option<String>,
 }
 
 async fn generate_deck(
@@ -221,10 +230,8 @@ async fn generate_deck(
 ) -> Json<GeneratedDeck> {
     let store = &rm.card_store;
     let format_str = params.format.as_deref().unwrap_or("standard");
-    let _format = parse_format(format_str);
 
-    // Parse requested colors
-    let colors: Vec<Color> = params
+    let requested_colors: Vec<Color> = params
         .colors
         .as_deref()
         .unwrap_or("R,G")
@@ -236,48 +243,112 @@ async fn generate_deck(
     let deck_size: usize = if is_commander { 100 } else { 60 };
     let max_copies: usize = if is_commander { 1 } else { 4 };
     let land_count: usize = if is_commander { 38 } else { 24 };
-    let spell_count = deck_size - land_count;
 
     let mut deck_cards: Vec<String> = Vec::new();
+    let mut commander_name: Option<String> = None;
+    let mut colors = requested_colors.clone();
 
-    // Find creatures and spells in the requested colors
+    // For Commander: find a legendary creature in the requested colors to be the commander
+    if is_commander {
+        let mut commander_candidates: Vec<&Card> = store
+            .all_cards()
+            .values()
+            .filter(|card| {
+                // Must be a legendary creature
+                if !card.is_creature() || !card.is_legendary() {
+                    return false;
+                }
+                // Must have at least one of the requested colors
+                let has_color = requested_colors
+                    .iter()
+                    .any(|c| card.color_identity.contains(*c));
+                if !has_color {
+                    return false;
+                }
+                // Color identity must be a subset of or equal to requested colors
+                // (commander's colors define what you can play)
+                for c in &mtg_types::color::Color::ALL {
+                    if card.color_identity.contains(*c) && !requested_colors.contains(c) {
+                        return false;
+                    }
+                }
+                // Skip problematic names
+                if card.name.starts_with("A-") || card.name.contains("//") {
+                    return false;
+                }
+                // Prefer commanders with CMC 3-6
+                let cmc = card.mana_cost.cmc();
+                cmc >= 2 && cmc <= 7
+            })
+            .collect();
+
+        // Sort by CMC to prefer mid-range commanders
+        commander_candidates.sort_by_key(|c| {
+            let cmc = c.mana_cost.cmc();
+            // Prefer CMC 3-5
+            if cmc >= 3 && cmc <= 5 {
+                0
+            } else {
+                1
+            }
+        });
+
+        if let Some(commander) = commander_candidates.first() {
+            commander_name = Some(commander.name.clone());
+            deck_cards.push(commander.name.clone());
+
+            // Use the commander's actual color identity for deck building
+            colors.clear();
+            for c in &mtg_types::color::Color::ALL {
+                if commander.color_identity.contains(*c) {
+                    colors.push(*c);
+                }
+            }
+        }
+    }
+
+    let spell_count = deck_size - land_count - deck_cards.len(); // subtract commander if present
+
+    // Find spells that fit within the color identity
+    let is_card_legal = |card: &Card| -> bool {
+        if card.mana_cost.symbols.is_empty() && !card.card_types.contains(&CardType::Land) {
+            return false;
+        }
+        if card.is_land() {
+            return false;
+        }
+        // Color identity must be subset of deck colors
+        for c in &mtg_types::color::Color::ALL {
+            if card.color_identity.contains(*c) && !colors.contains(c) {
+                return false;
+            }
+        }
+        if card.mana_cost.cmc() > 7 {
+            return false;
+        }
+        if card.name.starts_with("A-") || card.name.contains("//") {
+            return false;
+        }
+        // Don't duplicate the commander
+        if let Some(ref cmd_name) = commander_name {
+            if &card.name == cmd_name {
+                return false;
+            }
+        }
+        true
+    };
+
     let mut candidates: Vec<&Card> = store
         .all_cards()
         .values()
-        .filter(|card| {
-            // Must have at least one of the requested colors in its identity
-            // Or be colorless
-            if card.mana_cost.symbols.is_empty() && !card.card_types.contains(&CardType::Land) {
-                return false; // skip cards with no mana cost (except lands)
-            }
-            if card.is_land() {
-                return false; // handle lands separately
-            }
-            // Check color identity matches
-            let has_matching_color = colors.iter().any(|c| card.color_identity.contains(*c));
-            let is_colorless = card.color_identity.is_empty();
-            if !has_matching_color && !is_colorless {
-                return false;
-            }
-            // Skip cards with very high CMC
-            if card.mana_cost.cmc() > 7 {
-                return false;
-            }
-            // Skip A- (Alchemy) and special cards
-            if card.name.starts_with("A-") || card.name.contains("//") {
-                return false;
-            }
-            true
-        })
+        .filter(|card| is_card_legal(card))
         .collect();
-
-    // Sort by CMC for a reasonable curve
     candidates.sort_by_key(|c| c.mana_cost.cmc());
 
-    // Pick spells with a mana curve distribution
+    // Pick spells with mana curve
     let mut spells_added = 0;
     let curve_targets = if is_commander {
-        vec![(1, 8), (2, 12), (3, 12), (4, 10), (5, 8), (6, 6), (7, 6)]
+        vec![(1, 8), (2, 12), (3, 12), (4, 10), (5, 8), (6, 6), (7, 5)]
     } else {
         vec![(1, 6), (2, 8), (3, 8), (4, 6), (5, 4), (6, 2)]
     };
@@ -296,8 +367,15 @@ async fn generate_deck(
             if spells_added >= spell_count || added_at_cmc >= *target {
                 break;
             }
+            let already_in = deck_cards.iter().filter(|n| **n == card.name).count();
+            if already_in >= max_copies {
+                continue;
+            }
             let copies = max_copies.min(spell_count - spells_added);
             for _ in 0..copies {
+                if deck_cards.iter().filter(|n| **n == card.name).count() >= max_copies {
+                    break;
+                }
                 deck_cards.push(card.name.clone());
                 spells_added += 1;
                 added_at_cmc += 1;
@@ -308,7 +386,7 @@ async fn generate_deck(
         }
     }
 
-    // Fill remaining spell slots if needed
+    // Fill remaining spell slots
     for card in &candidates {
         if spells_added >= spell_count {
             break;
@@ -323,7 +401,7 @@ async fn generate_deck(
         }
     }
 
-    // Add basic lands for the requested colors
+    // Add basic lands
     let land_names: Vec<&str> = colors
         .iter()
         .map(|c| match c {
@@ -346,7 +424,7 @@ async fn generate_deck(
         }
     }
 
-    // Generate a name
+    // Generate name
     let color_names: Vec<&str> = colors
         .iter()
         .map(|c| match c {
@@ -357,7 +435,12 @@ async fn generate_deck(
             Color::Green => "Green",
         })
         .collect();
-    let deck_name = format!("{} {} Deck", color_names.join("/"), format_str);
+
+    let deck_name = if let Some(ref cmd) = commander_name {
+        format!("{} Commander", cmd)
+    } else {
+        format!("{} {} Deck", color_names.join("/"), format_str)
+    };
 
     let card_count = deck_cards.len();
     Json(GeneratedDeck {
@@ -365,6 +448,7 @@ async fn generate_deck(
         format: format_str.to_string(),
         cards: deck_cards,
         card_count,
+        commander: commander_name,
     })
 }
 
@@ -374,9 +458,7 @@ struct SetInfo {
     name: String,
 }
 
-async fn list_sets(
-    State(rm): State<Arc<RoomManager>>,
-) -> Json<Vec<SetInfo>> {
+async fn list_sets(State(rm): State<Arc<RoomManager>>) -> Json<Vec<SetInfo>> {
     let mut sets: std::collections::HashMap<String, String> = std::collections::HashMap::new();
 
     // Iterate all cards and collect unique sets from metadata
@@ -390,7 +472,8 @@ async fn list_sets(
         }
     }
 
-    let mut result: Vec<SetInfo> = sets.into_iter()
+    let mut result: Vec<SetInfo> = sets
+        .into_iter()
         .map(|(code, name)| SetInfo { code, name })
         .collect();
     result.sort_by(|a, b| a.name.cmp(&b.name));
