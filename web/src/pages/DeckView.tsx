@@ -49,6 +49,8 @@ export default function DeckView() {
   }, {})
 
   const getCategory = (name: string): string => {
+    // Commander is always its own category at the top
+    if (currentDeck.commander && name === currentDeck.commander) return 'Commander'
     if (BASIC_LANDS.includes(name)) return 'Lands'
     const tl = (cardTypeCache[name] || '').toLowerCase()
     if (tl.includes('land')) return 'Lands'

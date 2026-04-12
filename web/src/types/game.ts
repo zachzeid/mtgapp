@@ -119,4 +119,5 @@ export interface SavedDeck {
   cards: string[]
   format: string
   created: string
+  commander?: string
 }

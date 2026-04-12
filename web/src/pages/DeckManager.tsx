@@ -51,7 +51,7 @@ export default function DeckManager() {
     try {
       const res = await fetch(`/api/decks/generate?format=${genFormat}&colors=${genColors.join(',')}`)
       const data = await res.json()
-      setDeck(data.name, data.cards, data.format)
+      setDeck(data.name, data.cards, data.format, data.commander || undefined)
       navigate('/decks/view')
     } catch (e) {
       console.error('Generation failed:', e)

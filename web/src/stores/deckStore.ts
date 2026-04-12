@@ -6,7 +6,7 @@ interface DeckState {
   savedDecks: SavedDeck[]
   addCard: (name: string) => void
   removeCard: (name: string) => void
-  setDeck: (name: string, cards: string[], format: string) => void
+  setDeck: (name: string, cards: string[], format: string, commander?: string) => void
   setDeckName: (name: string) => void
   saveDeck: () => void
   loadDeck: (index: number) => void
@@ -38,9 +38,9 @@ export const useDeckStore = create<DeckState>((set, get) => ({
       currentDeck: { ...s.currentDeck, cards: [...s.currentDeck.cards, name] },
     })),
 
-  setDeck: (name, cards, format) =>
+  setDeck: (name, cards, format, commander?) =>
     set(() => ({
-      currentDeck: { name, cards, format, created: new Date().toISOString() },
+      currentDeck: { name, cards, format, created: new Date().toISOString(), commander },
     })),
 
   removeCard: (name) =>
