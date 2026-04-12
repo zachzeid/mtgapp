@@ -39,6 +39,7 @@ export default function DeckBuilder() {
   const [genFormat, setGenFormat] = useState('standard')
   const [genColors, setGenColors] = useState<string[]>(['R', 'G'])
   const [generating, setGenerating] = useState(false)
+  const [saveMessage, setSaveMessage] = useState('')
 
   const { currentDeck, addCard, removeCard, setDeck, setDeckName, saveDeck, loadDeck, newDeck, savedDecks, loadSavedDecks } = useDeckStore()
 
@@ -297,31 +298,76 @@ export default function DeckBuilder() {
             {Object.entries(grouped).length === 0 ? (
               <div className="text-gray-500 text-center mt-8">Click cards to add them to your deck</div>
             ) : (
-              Object.entries(grouped)
-                .sort(([a], [b]) => a.localeCompare(b))
-                .map(([name, count]) => (
-                  <div
-                    key={name}
-                    className="flex items-center justify-between py-1 px-2 hover:bg-[#1a1a2e] rounded cursor-pointer group"
-                    onClick={() => removeCard(name)}
-                  >
-                    <span>
-                      <span className="text-[#c9a227] mr-1">{count}x</span>
-                      {name}
-                    </span>
-                    <span className="text-red-400 opacity-0 group-hover:opacity-100 text-xs">remove</span>
-                  </div>
-                ))
+              <>
+                {/* Spells */}
+                {Object.entries(grouped)
+                  .filter(([name]) => !['Forest', 'Island', 'Mountain', 'Plains', 'Swamp'].includes(name))
+                  .sort(([a], [b]) => a.localeCompare(b))
+                  .length > 0 && (
+                  <>
+                    <div className="text-[#c9a227] text-xs font-bold mb-1 mt-1">
+                      Spells ({Object.entries(grouped).filter(([name]) => !['Forest', 'Island', 'Mountain', 'Plains', 'Swamp'].includes(name)).reduce((sum, [, c]) => sum + c, 0)})
+                    </div>
+                    {Object.entries(grouped)
+                      .filter(([name]) => !['Forest', 'Island', 'Mountain', 'Plains', 'Swamp'].includes(name))
+                      .sort(([a], [b]) => a.localeCompare(b))
+                      .map(([name, count]) => (
+                        <div
+                          key={name}
+                          className="flex items-center justify-between py-0.5 px-2 hover:bg-[#1a1a2e] rounded cursor-pointer group"
+                          onClick={() => removeCard(name)}
+                        >
+                          <span>
+                            <span className="text-[#c9a227] mr-1">{count}x</span>
+                            {name}
+                          </span>
+                          <span className="text-red-400 opacity-0 group-hover:opacity-100 text-xs">-</span>
+                        </div>
+                      ))}
+                  </>
+                )}
+                {/* Lands */}
+                {Object.entries(grouped)
+                  .filter(([name]) => ['Forest', 'Island', 'Mountain', 'Plains', 'Swamp'].includes(name))
+                  .length > 0 && (
+                  <>
+                    <div className="text-[#c9a227] text-xs font-bold mb-1 mt-3">
+                      Lands ({Object.entries(grouped).filter(([name]) => ['Forest', 'Island', 'Mountain', 'Plains', 'Swamp'].includes(name)).reduce((sum, [, c]) => sum + c, 0)})
+                    </div>
+                    {Object.entries(grouped)
+                      .filter(([name]) => ['Forest', 'Island', 'Mountain', 'Plains', 'Swamp'].includes(name))
+                      .sort(([a], [b]) => a.localeCompare(b))
+                      .map(([name, count]) => (
+                        <div
+                          key={name}
+                          className="flex items-center justify-between py-0.5 px-2 hover:bg-[#1a1a2e] rounded cursor-pointer group"
+                          onClick={() => removeCard(name)}
+                        >
+                          <span>
+                            <span className="text-[#c9a227] mr-1">{count}x</span>
+                            {name}
+                          </span>
+                          <span className="text-red-400 opacity-0 group-hover:opacity-100 text-xs">-</span>
+                        </div>
+                      ))}
+                  </>
+                )}
+              </>
             )}
           </div>
 
           {/* Save button */}
           <div className="p-3 bg-[#1a1a2e] border-t border-[#333]">
             <button
-              onClick={saveDeck}
-              className="w-full py-2 bg-[#c9a227] text-black font-bold rounded hover:bg-[#d4ad2e] transition-colors"
+              onClick={() => {
+                saveDeck()
+                setSaveMessage('Deck saved!')
+                setTimeout(() => setSaveMessage(''), 2000)
+              }}
+              disabled={currentDeck.cards.length === 0}
+              className="w-full py-2 bg-[#c9a227] text-black font-bold rounded hover:bg-[#d4ad2e] transition-colors disabled:opacity-50"
             >
-              Save Deck
+              {saveMessage || 'Save Deck'}
             </button>
           </div>
         </div>
