@@ -5,6 +5,7 @@ export async function searchCards(params: {
   type?: string
   color?: string
   format?: string
+  set?: string
   max_cmc?: number
   page?: number
   limit?: number
@@ -14,12 +15,19 @@ export async function searchCards(params: {
   if (params.type) query.set('type', params.type)
   if (params.color) query.set('color', params.color)
   if (params.format) query.set('format', params.format)
+  if (params.set) query.set('set', params.set)
   if (params.max_cmc !== undefined) query.set('max_cmc', String(params.max_cmc))
   if (params.page) query.set('page', String(params.page))
   if (params.limit) query.set('limit', String(params.limit))
 
   const res = await fetch(`${API_BASE}/api/cards?${query}`)
   if (!res.ok) throw new Error(`Search failed: ${res.statusText}`)
+  return res.json()
+}
+
+export async function fetchSets(): Promise<{ code: string; name: string }[]> {
+  const res = await fetch(`${API_BASE}/api/sets`)
+  if (!res.ok) throw new Error(`Failed to fetch sets: ${res.statusText}`)
   return res.json()
 }
 

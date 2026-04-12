@@ -1,8 +1,9 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { Link } from 'react-router-dom'
-import { searchCards } from '../api/cards'
+import { searchCards, fetchSets } from '../api/cards'
 import { useDeckStore } from '../stores/deckStore'
 import CardImage from '../components/CardImage'
+import CardModal from '../components/CardModal'
 import type { CardSearchResult } from '../types/game'
 
 const FORMATS = [
@@ -27,11 +28,14 @@ export default function DeckBuilder() {
   const [query, setQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState('')
   const [colorFilter, setColorFilter] = useState('')
+  const [setFilter, setSetFilter] = useState('')
   const [results, setResults] = useState<CardSearchResult[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(false)
   const [hasMore, setHasMore] = useState(true)
+  const [selectedCardIndex, setSelectedCardIndex] = useState<number | null>(null)
+  const [sets, setSets] = useState<{ code: string; name: string }[]>([])
   const scrollRef = useRef<HTMLDivElement>(null)
   const observerRef = useRef<IntersectionObserver | null>(null)
   const sentinelRef = useRef<HTMLDivElement>(null)
@@ -46,6 +50,10 @@ export default function DeckBuilder() {
   useEffect(() => {
     loadSavedDecks()
   }, [loadSavedDecks])
+
+  useEffect(() => {
+    fetchSets().then(setSets).catch(() => {})
+  }, [])
 
   const generateDeck = async () => {
     setGenerating(true)
@@ -76,6 +84,7 @@ export default function DeckBuilder() {
         name: query || undefined,
         type: typeFilter || undefined,
         color: colorFilter || undefined,
+        set: setFilter || undefined,
         page: 1,
         limit: 40,
       })
@@ -87,7 +96,7 @@ export default function DeckBuilder() {
     } finally {
       setLoading(false)
     }
-  }, [query, typeFilter, colorFilter])
+  }, [query, typeFilter, colorFilter, setFilter])
 
   // Load more for infinite scroll
   const loadMore = useCallback(async () => {
@@ -99,6 +108,7 @@ export default function DeckBuilder() {
         name: query || undefined,
         type: typeFilter || undefined,
         color: colorFilter || undefined,
+        set: setFilter || undefined,
         page: nextPage,
         limit: 40,
       })
@@ -110,7 +120,7 @@ export default function DeckBuilder() {
     } finally {
       setLoading(false)
     }
-  }, [loading, hasMore, page, query, typeFilter, colorFilter, results.length])
+  }, [loading, hasMore, page, query, typeFilter, colorFilter, setFilter, results.length])
 
   useEffect(() => {
     doSearch()
@@ -143,7 +153,7 @@ export default function DeckBuilder() {
   }, {})
 
   return (
-    <div className="min-h-screen bg-[#0a0a15] text-white flex flex-col">
+    <div className="h-screen bg-[#0a0a15] text-white flex flex-col overflow-hidden">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-2 bg-[#1a1a2e] border-b border-[#333]">
         <div className="flex items-center gap-4">
@@ -205,6 +215,16 @@ export default function DeckBuilder() {
               <option value="R">Red</option>
               <option value="G">Green</option>
             </select>
+            <select
+              value={setFilter}
+              onChange={(e) => setSetFilter(e.target.value)}
+              className="bg-[#0a0a15] border border-[#444] text-white text-sm px-2 py-1 rounded max-w-[150px]"
+            >
+              <option value="">All Sets</option>
+              {sets.map(s => (
+                <option key={s.code} value={s.code}>{s.name}</option>
+              ))}
+            </select>
           </div>
 
           {/* Results info */}
@@ -219,7 +239,7 @@ export default function DeckBuilder() {
                 <div key={`${card.id}-${i}`} className="flex flex-col items-center gap-1">
                   <CardImage
                     card={card}
-                    onClick={() => addCard(card.name)}
+                    onClick={() => setSelectedCardIndex(i)}
                   />
                   <div className="text-[10px] text-gray-400 truncate w-full text-center">{card.name}</div>
                 </div>
@@ -240,7 +260,7 @@ export default function DeckBuilder() {
         </div>
 
         {/* Deck List (right) */}
-        <div className="flex-1 flex flex-col min-w-[280px] max-w-[400px]">
+        <div className="flex-1 flex flex-col min-w-[280px] max-w-[400px] min-h-0">
           {/* Deck header */}
           <div className="p-3 bg-[#1a1a2e] border-b border-[#333]">
             <div className="flex items-center justify-between">
@@ -294,7 +314,7 @@ export default function DeckBuilder() {
           </div>
 
           {/* Card list */}
-          <div className="flex-1 overflow-y-auto p-2 text-sm">
+          <div className="flex-1 overflow-y-auto p-2 text-sm min-h-0">
             {Object.entries(grouped).length === 0 ? (
               <div className="text-gray-500 text-center mt-8">Click cards to add them to your deck</div>
             ) : (
@@ -372,6 +392,18 @@ export default function DeckBuilder() {
           </div>
         </div>
       </div>
+
+      {selectedCardIndex !== null && results[selectedCardIndex] && (
+        <CardModal
+          card={results[selectedCardIndex]}
+          onClose={() => setSelectedCardIndex(null)}
+          onPrev={() => setSelectedCardIndex(i => i !== null && i > 0 ? i - 1 : i)}
+          onNext={() => setSelectedCardIndex(i => i !== null && i < results.length - 1 ? i + 1 : i)}
+          onAddToDeck={(name) => addCard(name)}
+          hasPrev={selectedCardIndex > 0}
+          hasNext={selectedCardIndex < results.length - 1}
+        />
+      )}
     </div>
   )
 }
