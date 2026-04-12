@@ -152,6 +152,36 @@ export default function DeckBuilder() {
     return acc
   }, {})
 
+  // Deck validation
+  const isCommander = currentDeck.format === 'commander'
+  const maxDeckSize = isCommander ? 100 : 60
+  const maxCopies = isCommander ? 1 : 4
+  const basicLands = ['Forest', 'Island', 'Mountain', 'Plains', 'Swamp']
+
+  const deckErrors: string[] = []
+  if (currentDeck.cards.length > maxDeckSize) {
+    deckErrors.push(`Too many cards: ${currentDeck.cards.length}/${maxDeckSize}`)
+  }
+  if (currentDeck.cards.length > 0 && currentDeck.cards.length < maxDeckSize) {
+    deckErrors.push(`Need ${maxDeckSize - currentDeck.cards.length} more cards`)
+  }
+  // Check copy limits (basic lands exempt)
+  for (const [name, count] of Object.entries(grouped)) {
+    if (!basicLands.includes(name) && count > maxCopies) {
+      deckErrors.push(`${name}: ${count}/${maxCopies} copies (max ${maxCopies})`)
+    }
+  }
+  const canSave = currentDeck.cards.length > 0 && currentDeck.cards.length <= maxDeckSize &&
+    Object.entries(grouped).every(([name, count]) => basicLands.includes(name) || count <= maxCopies)
+
+  // Prevent adding more than max copies
+  const addCardChecked = (name: string) => {
+    if (currentDeck.cards.length >= maxDeckSize) return
+    const current = grouped[name] || 0
+    if (!basicLands.includes(name) && current >= maxCopies) return
+    addCard(name)
+  }
+
   return (
     <div className="h-screen bg-[#0a0a15] text-white flex flex-col overflow-hidden">
       {/* Header */}
@@ -260,7 +290,7 @@ export default function DeckBuilder() {
         </div>
 
         {/* Deck List (right) */}
-        <div className="flex-1 flex flex-col min-w-[280px] max-w-[400px] min-h-0">
+        <div className="flex-1 flex flex-col min-w-[320px] max-w-[450px] min-h-0">
           {/* Deck header */}
           <div className="p-3 bg-[#1a1a2e] border-b border-[#333]">
             <div className="flex items-center justify-between">
@@ -270,7 +300,9 @@ export default function DeckBuilder() {
                 onChange={(e) => setDeckName(e.target.value)}
                 className="bg-transparent text-white font-bold text-lg outline-none border-b border-transparent focus:border-[#c9a227]"
               />
-              <span className="text-gray-400 text-sm">{currentDeck.cards.length} cards</span>
+              <span className={`text-sm ${currentDeck.cards.length > maxDeckSize ? 'text-red-400 font-bold' : currentDeck.cards.length === maxDeckSize ? 'text-green-400' : 'text-gray-400'}`}>
+                {currentDeck.cards.length}/{maxDeckSize}
+              </span>
             </div>
           </div>
 
@@ -376,6 +408,15 @@ export default function DeckBuilder() {
             )}
           </div>
 
+          {/* Deck errors */}
+          {deckErrors.length > 0 && currentDeck.cards.length > 0 && (
+            <div className="px-3 py-2 bg-[#2a1515] border-t border-red-900 text-xs">
+              {deckErrors.map((err, i) => (
+                <div key={i} className="text-red-400">⚠ {err}</div>
+              ))}
+            </div>
+          )}
+
           {/* Save button */}
           <div className="p-3 bg-[#1a1a2e] border-t border-[#333]">
             <button
@@ -384,7 +425,7 @@ export default function DeckBuilder() {
                 setSaveMessage('Deck saved!')
                 setTimeout(() => setSaveMessage(''), 2000)
               }}
-              disabled={currentDeck.cards.length === 0}
+              disabled={!canSave}
               className="w-full py-2 bg-[#c9a227] text-black font-bold rounded hover:bg-[#d4ad2e] transition-colors disabled:opacity-50"
             >
               {saveMessage || 'Save Deck'}
@@ -399,7 +440,7 @@ export default function DeckBuilder() {
           onClose={() => setSelectedCardIndex(null)}
           onPrev={() => setSelectedCardIndex(i => i !== null && i > 0 ? i - 1 : i)}
           onNext={() => setSelectedCardIndex(i => i !== null && i < results.length - 1 ? i + 1 : i)}
-          onAddToDeck={(name) => addCard(name)}
+          onAddToDeck={(name) => addCardChecked(name)}
           hasPrev={selectedCardIndex > 0}
           hasNext={selectedCardIndex < results.length - 1}
         />
