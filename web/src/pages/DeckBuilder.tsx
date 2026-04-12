@@ -50,7 +50,7 @@ export default function DeckBuilder() {
     setGenerating(true)
     try {
       const colors = genColors.join(',')
-      const res = await fetch(`/api/cards/generate-deck?format=${genFormat}&colors=${colors}`)
+      const res = await fetch(`/api/decks/generate?format=${genFormat}&colors=${colors}`)
       const data = await res.json()
       setDeck(data.name, data.cards, data.format)
     } catch (e) {

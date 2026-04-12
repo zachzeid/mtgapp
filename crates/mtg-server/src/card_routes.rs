@@ -19,7 +19,7 @@ pub fn card_routes(room_manager: Arc<RoomManager>) -> Router {
     Router::new()
         .route("/api/cards", get(search_cards))
         .route("/api/cards/autocomplete", get(autocomplete))
-        .route("/api/cards/generate-deck", get(generate_deck))
+        .route("/api/decks/generate", get(generate_deck))
         .route("/api/cards/{id}", get(get_card))
         .route("/api/cards/{id}/printings", get(get_printings))
         .with_state(room_manager)
