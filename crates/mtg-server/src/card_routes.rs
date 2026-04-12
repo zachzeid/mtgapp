@@ -19,6 +19,7 @@ pub fn card_routes(room_manager: Arc<RoomManager>) -> Router {
     Router::new()
         .route("/api/cards", get(search_cards))
         .route("/api/cards/autocomplete", get(autocomplete))
+        .route("/api/cards/generate-deck", get(generate_deck))
         .route("/api/cards/{id}", get(get_card))
         .route("/api/cards/{id}/printings", get(get_printings))
         .with_state(room_manager)
@@ -183,6 +184,173 @@ async fn autocomplete(
     suggestions.sort_by(|a, b| a.name.cmp(&b.name));
 
     Json(AutocompleteResponse { suggestions })
+}
+
+#[derive(Deserialize)]
+struct GenerateDeckParams {
+    format: Option<String>,
+    colors: Option<String>, // comma-separated: "R,G" or "W,U,B"
+}
+
+#[derive(Serialize)]
+struct GeneratedDeck {
+    name: String,
+    format: String,
+    cards: Vec<String>, // card names with duplicates
+    card_count: usize,
+}
+
+async fn generate_deck(
+    State(rm): State<Arc<RoomManager>>,
+    Query(params): Query<GenerateDeckParams>,
+) -> Json<GeneratedDeck> {
+    let store = &rm.card_store;
+    let format_str = params.format.as_deref().unwrap_or("standard");
+    let _format = parse_format(format_str);
+
+    // Parse requested colors
+    let colors: Vec<Color> = params
+        .colors
+        .as_deref()
+        .unwrap_or("R,G")
+        .split(',')
+        .filter_map(|s| parse_color(s.trim()))
+        .collect();
+
+    let is_commander = format_str.to_lowercase() == "commander";
+    let deck_size: usize = if is_commander { 100 } else { 60 };
+    let max_copies: usize = if is_commander { 1 } else { 4 };
+    let land_count: usize = if is_commander { 38 } else { 24 };
+    let spell_count = deck_size - land_count;
+
+    let mut deck_cards: Vec<String> = Vec::new();
+
+    // Find creatures and spells in the requested colors
+    let mut candidates: Vec<&Card> = store
+        .all_cards()
+        .values()
+        .filter(|card| {
+            // Must have at least one of the requested colors in its identity
+            // Or be colorless
+            if card.mana_cost.symbols.is_empty() && !card.card_types.contains(&CardType::Land) {
+                return false; // skip cards with no mana cost (except lands)
+            }
+            if card.is_land() {
+                return false; // handle lands separately
+            }
+            // Check color identity matches
+            let has_matching_color = colors.iter().any(|c| card.color_identity.contains(*c));
+            let is_colorless = card.color_identity.is_empty();
+            if !has_matching_color && !is_colorless {
+                return false;
+            }
+            // Skip cards with very high CMC
+            if card.mana_cost.cmc() > 7 {
+                return false;
+            }
+            // Skip A- (Alchemy) and special cards
+            if card.name.starts_with("A-") || card.name.contains("//") {
+                return false;
+            }
+            true
+        })
+        .collect();
+
+    // Sort by CMC for a reasonable curve
+    candidates.sort_by_key(|c| c.mana_cost.cmc());
+
+    // Pick spells with a mana curve distribution
+    let mut spells_added = 0;
+    let curve_targets = if is_commander {
+        vec![(1, 8), (2, 12), (3, 12), (4, 10), (5, 8), (6, 6), (7, 6)]
+    } else {
+        vec![(1, 6), (2, 8), (3, 8), (4, 6), (5, 4), (6, 2)]
+    };
+
+    for (cmc, target) in &curve_targets {
+        if spells_added >= spell_count {
+            break;
+        }
+        let at_cmc: Vec<&&Card> = candidates
+            .iter()
+            .filter(|c| c.mana_cost.cmc() == *cmc as u32)
+            .collect();
+
+        let mut added_at_cmc = 0;
+        for card in at_cmc {
+            if spells_added >= spell_count || added_at_cmc >= *target {
+                break;
+            }
+            let copies = max_copies.min(spell_count - spells_added);
+            for _ in 0..copies {
+                deck_cards.push(card.name.clone());
+                spells_added += 1;
+                added_at_cmc += 1;
+                if added_at_cmc >= *target || spells_added >= spell_count {
+                    break;
+                }
+            }
+        }
+    }
+
+    // Fill remaining spell slots if needed
+    for card in &candidates {
+        if spells_added >= spell_count {
+            break;
+        }
+        let existing = deck_cards.iter().filter(|n| **n == card.name).count();
+        if existing < max_copies {
+            let copies = (max_copies - existing).min(spell_count - spells_added);
+            for _ in 0..copies {
+                deck_cards.push(card.name.clone());
+                spells_added += 1;
+            }
+        }
+    }
+
+    // Add basic lands for the requested colors
+    let land_names: Vec<&str> = colors
+        .iter()
+        .map(|c| match c {
+            Color::White => "Plains",
+            Color::Blue => "Island",
+            Color::Black => "Swamp",
+            Color::Red => "Mountain",
+            Color::Green => "Forest",
+        })
+        .collect();
+
+    if !land_names.is_empty() {
+        let per_land = land_count / land_names.len();
+        let remainder = land_count % land_names.len();
+        for (i, land_name) in land_names.iter().enumerate() {
+            let count = per_land + if i < remainder { 1 } else { 0 };
+            for _ in 0..count {
+                deck_cards.push(land_name.to_string());
+            }
+        }
+    }
+
+    // Generate a name
+    let color_names: Vec<&str> = colors
+        .iter()
+        .map(|c| match c {
+            Color::White => "White",
+            Color::Blue => "Blue",
+            Color::Black => "Black",
+            Color::Red => "Red",
+            Color::Green => "Green",
+        })
+        .collect();
+    let deck_name = format!("{} {} Deck", color_names.join("/"), format_str);
+
+    let card_count = deck_cards.len();
+    Json(GeneratedDeck {
+        name: deck_name,
+        format: format_str.to_string(),
+        cards: deck_cards,
+        card_count,
+    })
 }
 
 fn card_to_response(card: &Card) -> CardResponse {

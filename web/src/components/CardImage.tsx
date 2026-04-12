@@ -9,7 +9,17 @@ interface CardImageProps {
 
 function scryfallImageUrl(name: string, size: 'small' | 'normal' = 'normal'): string {
   const version = size === 'small' ? 'small' : 'normal'
-  return `https://api.scryfall.com/cards/named?exact=${encodeURIComponent(name)}&format=image&version=${version}`
+  // Clean up card names for Scryfall lookup:
+  // - "A-CardName" Alchemy prefix → try "CardName"
+  // - "Card A // Card B" split cards → use just the first face
+  let cleanName = name
+  if (cleanName.startsWith('A-')) {
+    cleanName = cleanName.slice(2)
+  }
+  if (cleanName.includes(' // ')) {
+    cleanName = cleanName.split(' // ')[0]
+  }
+  return `https://api.scryfall.com/cards/named?fuzzy=${encodeURIComponent(cleanName)}&format=image&version=${version}`
 }
 
 export default function CardImage({ card, size = 'normal', className = '', onClick }: CardImageProps) {

@@ -5,6 +5,24 @@ import { useDeckStore } from '../stores/deckStore'
 import CardImage from '../components/CardImage'
 import type { CardSearchResult } from '../types/game'
 
+const FORMATS = [
+  { value: 'standard', label: 'Standard (60 cards)' },
+  { value: 'modern', label: 'Modern (60 cards)' },
+  { value: 'pioneer', label: 'Pioneer (60 cards)' },
+  { value: 'legacy', label: 'Legacy (60 cards)' },
+  { value: 'vintage', label: 'Vintage (60 cards)' },
+  { value: 'pauper', label: 'Pauper (60 cards)' },
+  { value: 'commander', label: 'Commander / EDH (100 cards)' },
+]
+
+const COLOR_OPTIONS = [
+  { value: 'W', label: 'White', emoji: '☀️' },
+  { value: 'U', label: 'Blue', emoji: '💧' },
+  { value: 'B', label: 'Black', emoji: '💀' },
+  { value: 'R', label: 'Red', emoji: '🔥' },
+  { value: 'G', label: 'Green', emoji: '🌲' },
+]
+
 export default function DeckBuilder() {
   const [query, setQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState('')
@@ -18,11 +36,35 @@ export default function DeckBuilder() {
   const observerRef = useRef<IntersectionObserver | null>(null)
   const sentinelRef = useRef<HTMLDivElement>(null)
 
-  const { currentDeck, addCard, removeCard, setDeckName, saveDeck, loadDeck, newDeck, savedDecks, loadSavedDecks } = useDeckStore()
+  const [genFormat, setGenFormat] = useState('standard')
+  const [genColors, setGenColors] = useState<string[]>(['R', 'G'])
+  const [generating, setGenerating] = useState(false)
+
+  const { currentDeck, addCard, removeCard, setDeck, setDeckName, saveDeck, loadDeck, newDeck, savedDecks, loadSavedDecks } = useDeckStore()
 
   useEffect(() => {
     loadSavedDecks()
   }, [loadSavedDecks])
+
+  const generateDeck = async () => {
+    setGenerating(true)
+    try {
+      const colors = genColors.join(',')
+      const res = await fetch(`/api/cards/generate-deck?format=${genFormat}&colors=${colors}`)
+      const data = await res.json()
+      setDeck(data.name, data.cards, data.format)
+    } catch (e) {
+      console.error('Deck generation failed:', e)
+    } finally {
+      setGenerating(false)
+    }
+  }
+
+  const toggleColor = (c: string) => {
+    setGenColors(prev =>
+      prev.includes(c) ? prev.filter(x => x !== c) : [...prev, c]
+    )
+  }
 
   // Initial search and filter changes — reset results
   const doSearch = useCallback(async () => {
@@ -207,8 +249,47 @@ export default function DeckBuilder() {
                 onChange={(e) => setDeckName(e.target.value)}
                 className="bg-transparent text-white font-bold text-lg outline-none border-b border-transparent focus:border-[#c9a227]"
               />
-              <span className="text-gray-400 text-sm">{currentDeck.cards.length}/60</span>
+              <span className="text-gray-400 text-sm">{currentDeck.cards.length} cards</span>
             </div>
+          </div>
+
+          {/* Generate Deck */}
+          <div className="p-3 bg-[#12122a] border-b border-[#333]">
+            <div className="text-xs text-gray-400 font-bold mb-2">⚡ Generate Deck</div>
+            <div className="flex gap-2 mb-2">
+              <select
+                value={genFormat}
+                onChange={(e) => setGenFormat(e.target.value)}
+                className="flex-1 bg-[#0a0a15] border border-[#444] text-white text-xs px-2 py-1 rounded"
+              >
+                {FORMATS.map(f => (
+                  <option key={f.value} value={f.value}>{f.label}</option>
+                ))}
+              </select>
+            </div>
+            <div className="flex gap-1 mb-2">
+              {COLOR_OPTIONS.map(c => (
+                <button
+                  key={c.value}
+                  onClick={() => toggleColor(c.value)}
+                  className={`flex-1 py-1 rounded text-xs transition-colors ${
+                    genColors.includes(c.value)
+                      ? 'bg-[#c9a227] text-black font-bold'
+                      : 'bg-[#0a0a15] border border-[#444] text-gray-400'
+                  }`}
+                  title={c.label}
+                >
+                  {c.emoji}
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={generateDeck}
+              disabled={generating || genColors.length === 0}
+              className="w-full py-1.5 bg-[#333] text-white text-xs rounded hover:bg-[#444] disabled:opacity-50 transition-colors"
+            >
+              {generating ? 'Generating...' : 'Generate Deck'}
+            </button>
           </div>
 
           {/* Card list */}
