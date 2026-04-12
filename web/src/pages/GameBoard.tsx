@@ -1,14 +1,43 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useCallback } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { GameConnection } from '../api/websocket'
 import { useGameStore } from '../stores/gameStore'
-import type { PermanentView, LegalActionView, ManaPoolView } from '../types/game'
+import type { PermanentView, ManaPoolView, CardView } from '../types/game'
 
 function scryfallSmallUrl(name: string): string {
   let cleanName = name
   if (cleanName.startsWith('A-')) cleanName = cleanName.slice(2)
   if (cleanName.includes(' // ')) cleanName = cleanName.split(' // ')[0]
   return `https://api.scryfall.com/cards/named?fuzzy=${encodeURIComponent(cleanName)}&format=image&version=small`
+}
+
+// Phase color coding
+function phaseColor(phase: string, step: string): string {
+  if (step === 'Upkeep' || step === 'Draw' || phase === 'Ending') return 'text-gray-400'
+  if (phase === 'PrecombatMain' || phase === 'PostcombatMain') return 'text-green-400'
+  if (phase === 'Combat') return 'text-red-400'
+  return 'text-gray-400'
+}
+
+function phaseBgColor(phase: string, step: string): string {
+  if (step === 'Upkeep' || step === 'Draw' || phase === 'Ending') return 'bg-[#15152a]'
+  if (phase === 'PrecombatMain' || phase === 'PostcombatMain') return 'bg-[#152a15]'
+  if (phase === 'Combat') return 'bg-[#2a1515]'
+  return 'bg-[#15152a]'
+}
+
+function phaseLabel(phase: string, step: string): string {
+  if (phase === 'PrecombatMain') return 'Main Phase 1'
+  if (phase === 'PostcombatMain') return 'Main Phase 2'
+  if (phase === 'Combat') {
+    if (step === 'DeclareAttackers') return 'Combat — Declare Attackers'
+    if (step === 'DeclareBlockers') return 'Combat — Declare Blockers'
+    if (step === 'CombatDamage') return 'Combat — Damage'
+    return `Combat — ${step}`
+  }
+  if (phase === 'Beginning') return step === 'Upkeep' ? 'Upkeep' : step === 'Draw' ? 'Draw' : step
+  if (phase === 'Ending') return step === 'Cleanup' ? 'Cleanup' : 'End Step'
+  return `${phase} — ${step}`
 }
 
 export default function GameBoard() {
@@ -60,9 +89,23 @@ export default function GameBoard() {
     }
   }, [roomCode])
 
-  const sendAction = (action: any) => {
+  const sendAction = useCallback((action: any) => {
     connRef.current?.sendAction(action)
-  }
+  }, [])
+
+  const isMyTurn = gameState?.priority_holder === 'you'
+
+  // Auto-pass when only action is pass_priority
+  useEffect(() => {
+    if (!gameState || !isMyTurn) return
+    const actions = gameState.legal_actions
+    if (actions.length === 1 && actions[0].tool_name === 'pass_priority') {
+      const timer = setTimeout(() => {
+        sendAction(actions[0].action)
+      }, 300)
+      return () => clearTimeout(timer)
+    }
+  }, [gameState?.step, gameState?.turn_number, isMyTurn, gameState?.legal_actions, sendAction])
 
   // Waiting screen
   if (waiting) {
@@ -76,7 +119,7 @@ export default function GameBoard() {
             <div className="text-3xl font-mono font-bold text-[#c9a227] tracking-widest">{roomCode}</div>
           </div>
         )}
-        <Link to="/play" className="text-gray-400 hover:text-white mt-8">← Leave</Link>
+        <Link to="/play" className="text-gray-400 hover:text-white mt-8">&larr; Leave</Link>
       </div>
     )
   }
@@ -99,15 +142,11 @@ export default function GameBoard() {
 
   if (!gameState) return null
 
-  const isMyTurn = gameState.priority_holder === 'you'
   const myPerms = gameState.battlefield.filter(p => p.controller === 'you')
   const oppPerms = gameState.battlefield.filter(p => p.controller !== 'you')
 
   // Find legal actions by category
-  const findAction = (prefix: string): LegalActionView | undefined =>
-    gameState.legal_actions.find(a => a.tool_name.startsWith(prefix))
-
-  const passAction = findAction('pass_priority')
+  const passAction = gameState.legal_actions.find(a => a.tool_name.startsWith('pass_priority'))
   const landActions = gameState.legal_actions.filter(a => a.tool_name.startsWith('play_land'))
   const tapActions = gameState.legal_actions.filter(a => a.tool_name.startsWith('tap_'))
   const castActions = gameState.legal_actions.filter(a => a.tool_name.startsWith('cast_'))
@@ -121,37 +160,64 @@ export default function GameBoard() {
   const isAttackStep = gameState.step === 'DeclareAttackers' && attackActions.length > 0
   const isBlockStep = gameState.step === 'DeclareBlockers' && blockActions.length > 0
 
+  // Auto-passing detection for visual indicator
+  const isAutoPassing = isMyTurn
+    && gameState.legal_actions.length === 1
+    && gameState.legal_actions[0].tool_name === 'pass_priority'
+
+  const handleCardClick = (card: CardView) => {
+    const canPlay = landActions.find(a => a.action?.PlayLand === card.object_id)
+    if (canPlay) {
+      sendAction(canPlay.action)
+      return
+    }
+    const canCast = castActions.find(a => a.action?.CastSpell?.[0] === card.object_id)
+    if (canCast) {
+      sendAction(canCast.action)
+      return
+    }
+  }
+
+  const handlePermanentClick = (perm: PermanentView) => {
+    // Tap for mana
+    const canTap = tapActions.find(a => a.action?.ActivateAbility?.[0] === perm.object_id)
+    if (canTap) {
+      sendAction(canTap.action)
+      return
+    }
+  }
+
   return (
-    <div className="h-screen bg-[#0a0a15] text-white flex flex-col overflow-hidden">
-      {/* Opponent info bar */}
-      <div className="flex items-center justify-between px-4 py-2 bg-[#1a1a2e] border-b border-[#333]">
+    <div className="h-screen bg-[#0a0a15] text-white flex flex-col overflow-hidden select-none">
+      {/* ===== OPPONENT INFO BAR ===== */}
+      <div className="flex items-center justify-between px-4 py-2 bg-[#1a1a2e] border-b border-[#333] shrink-0">
         <div className="flex items-center gap-3">
-          <div className="bg-red-700 text-white px-3 py-0.5 rounded font-bold text-lg">{gameState.opponent.life}</div>
-          <span className="font-bold">{gameState.opponent.name}</span>
+          <div className="bg-red-800/80 text-white px-3 py-0.5 rounded-lg font-bold text-lg min-w-[40px] text-center">
+            {gameState.opponent.life}
+          </div>
+          <span className="font-bold text-sm">{gameState.opponent.name}</span>
+          {/* Opponent hand count */}
+          <div className="flex items-center gap-1 ml-2">
+            <div className="flex -space-x-2">
+              {Array.from({ length: Math.min(gameState.opponent.hand_size, 7) }).map((_, i) => (
+                <div key={i} className="w-[14px] h-[20px] bg-[#2a1a3e] border border-[#555] rounded-sm" />
+              ))}
+            </div>
+            <span className="text-[10px] text-gray-400 ml-1">{gameState.opponent.hand_size}</span>
+          </div>
         </div>
-        <div className="flex gap-4 text-sm text-gray-400 items-center">
-          <span>Hand: {gameState.opponent.hand_size}</span>
-          {/* Opponent library */}
-          <div className="flex items-center gap-1">
-            <div className="w-[30px] h-[42px] bg-[#2a1a3e] border border-[#555] rounded text-[8px] flex items-center justify-center text-gray-400">
-              {gameState.opponent.library_size}
-            </div>
-            <span className="text-[10px]">Library</span>
-          </div>
+        <div className="flex items-center gap-3">
           {/* Opponent graveyard */}
-          <div className="flex items-center gap-1">
-            <div className="w-[30px] h-[42px] bg-[#1a1a1a] border border-[#444] rounded text-[8px] flex items-center justify-center text-gray-500">
-              {gameState.opponent.graveyard.length}
-            </div>
-            <span className="text-[10px]">GY</span>
-          </div>
+          <GraveyardVisual cards={gameState.opponent.graveyard} small />
+          {/* Opponent library */}
+          <LibraryVisual count={gameState.opponent.library_size} small />
         </div>
       </div>
 
-      {/* Opponent's battlefield */}
-      <div className="flex-1 flex items-start justify-center gap-2 p-3 overflow-x-auto">
+      {/* ===== OPPONENT BATTLEFIELD ===== */}
+      <div className="flex-1 flex items-center justify-center gap-2 p-3 overflow-x-auto min-h-0">
         {oppPerms.length === 0 ? (
-          <div className="text-gray-600 mt-8">No permanents</div>
+          <div className="text-gray-700 text-sm italic">No permanents</div>
         ) : (
           oppPerms.map(p => (
             <PermanentCard key={p.object_id} perm={p} isOwn={false} />
@@ -159,23 +225,69 @@ export default function GameBoard() {
         )}
       </div>
 
-      {/* Turn info divider */}
-      <div className="px-4 py-1.5 bg-[#15152a] border-y border-[#333] text-center text-sm">
-        <span className="text-[#c9a227]">
-          Turn {gameState.turn_number} — {gameState.phase} {gameState.step}
-          {isMyTurn && ' — Your Priority'}
-        </span>
-        {gameState.stack.length > 0 && (
-          <span className="ml-4 text-gray-400">
-            Stack: {gameState.stack.map(s => s.description).join(', ')}
+      {/* ===== TURN / PHASE INDICATOR ===== */}
+      <div className={`px-4 py-2 ${phaseBgColor(gameState.phase, gameState.step)} border-y border-[#333] text-center shrink-0 transition-colors duration-300`}>
+        <div className="flex items-center justify-center gap-3">
+          <span className="text-gray-500 text-xs">Turn {gameState.turn_number}</span>
+          <span className={`font-bold text-sm ${phaseColor(gameState.phase, gameState.step)}`}>
+            {phaseLabel(gameState.phase, gameState.step)}
           </span>
+          {isMyTurn && !isAutoPassing && (
+            <span className="text-[#c9a227] text-xs font-bold animate-pulse">Your Priority</span>
+          )}
+          {isAutoPassing && (
+            <span className="text-gray-500 text-xs italic">auto-passing...</span>
+          )}
+        </div>
+        {/* Stack display */}
+        {gameState.stack.length > 0 && (
+          <div className="mt-1 text-xs text-orange-300 animate-fade-in">
+            Stack: {gameState.stack.map(s => s.description).join(' → ')}
+          </div>
+        )}
+        {/* Combat info */}
+        {gameState.combat && gameState.combat.attackers.length > 0 && (
+          <div className="mt-1 text-xs text-red-300">
+            Attacking: {gameState.combat.attackers.map(a => `${a.name}${a.blockers.length > 0 ? ` (blocked by ${a.blockers.join(', ')})` : ''}`).join(', ')}
+          </div>
         )}
       </div>
 
-      {/* Your battlefield */}
-      <div className="flex-1 flex items-end justify-center gap-2 p-3 overflow-x-auto">
+      {/* ===== COMBAT ACTIONS ===== */}
+      {isAttackStep && isMyTurn && (
+        <div className="px-4 py-2 bg-[#2a1515] border-b border-red-900/50 flex gap-2 items-center justify-center flex-wrap shrink-0 animate-fade-in">
+          <span className="text-red-400 text-xs font-bold mr-1">Attackers:</span>
+          {attackActions.map(a => (
+            <button
+              key={a.tool_name}
+              onClick={() => sendAction(a.action)}
+              className="px-3 py-1 bg-red-800 text-white text-xs rounded hover:bg-red-700 transition-colors"
+            >
+              {a.description}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {isBlockStep && isMyTurn && (
+        <div className="px-4 py-2 bg-[#15152a] border-b border-blue-900/50 flex gap-2 items-center justify-center flex-wrap shrink-0 animate-fade-in">
+          <span className="text-blue-400 text-xs font-bold mr-1">Blockers:</span>
+          {blockActions.map(a => (
+            <button
+              key={a.tool_name}
+              onClick={() => sendAction(a.action)}
+              className="px-3 py-1 bg-blue-800 text-white text-xs rounded hover:bg-blue-700 transition-colors"
+            >
+              {a.description}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* ===== YOUR BATTLEFIELD ===== */}
+      <div className="flex-1 flex items-center justify-center gap-2 p-3 overflow-x-auto min-h-0">
         {myPerms.length === 0 ? (
-          <div className="text-gray-600 mb-8">No permanents</div>
+          <div className="text-gray-700 text-sm italic">No permanents</div>
         ) : (
           myPerms.map(p => {
             const canTap = tapActions.some(a => a.action?.ActivateAbility?.[0] === p.object_id)
@@ -185,161 +297,146 @@ export default function GameBoard() {
                 perm={p}
                 isOwn={true}
                 highlight={canTap}
-                onClick={() => {
-                  if (canTap) {
-                    const tapAction = tapActions.find(a => a.action?.ActivateAbility?.[0] === p.object_id)
-                    if (tapAction) sendAction(tapAction.action)
-                  }
-                }}
+                onClick={() => handlePermanentClick(p)}
               />
             )
           })
         )}
       </div>
 
-      {/* Combat actions */}
-      {isAttackStep && isMyTurn && (
-        <div className="px-4 py-2 bg-[#2a1a1a] border-t border-red-900 flex gap-2 items-center justify-center flex-wrap">
-          <span className="text-red-400 text-sm font-bold mr-2">Declare Attackers:</span>
-          {attackActions.map(a => (
-            <button
-              key={a.tool_name}
-              onClick={() => sendAction(a.action)}
-              className="px-3 py-1 bg-red-800 text-white text-sm rounded hover:bg-red-700"
-            >
-              {a.description}
-            </button>
-          ))}
-        </div>
-      )}
+      {/* ===== YOUR HAND + ZONES BAR ===== */}
+      <div className="px-3 py-2 bg-[#1a1a2e] border-t border-[#333] shrink-0">
+        <div className="flex items-end gap-3">
+          {/* Left: Library + Graveyard */}
+          <div className="flex items-end gap-2 shrink-0">
+            <LibraryVisual count={gameState.your_library_size} />
+            <GraveyardVisual cards={gameState.your_graveyard} />
+          </div>
 
-      {isBlockStep && isMyTurn && (
-        <div className="px-4 py-2 bg-[#1a1a2a] border-t border-blue-900 flex gap-2 items-center justify-center flex-wrap">
-          <span className="text-blue-400 text-sm font-bold mr-2">Declare Blockers:</span>
-          {blockActions.map(a => (
-            <button
-              key={a.tool_name}
-              onClick={() => sendAction(a.action)}
-              className="px-3 py-1 bg-blue-800 text-white text-sm rounded hover:bg-blue-700"
-            >
-              {a.description}
-            </button>
-          ))}
-        </div>
-      )}
+          {/* Center: Your hand */}
+          <div className="flex-1 flex gap-1.5 justify-center overflow-x-auto pb-1">
+            {gameState.your_hand.map(card => {
+              const canPlay = landActions.some(a => a.action?.PlayLand === card.object_id)
+              const canCast = castActions.some(a => a.action?.CastSpell?.[0] === card.object_id)
+              const isPlayable = canPlay || canCast
 
-      {/* Your hand */}
-      <div className="px-4 py-2 bg-[#1a1a2e] border-t border-[#333]">
-        <div className="flex gap-1.5 justify-center overflow-x-auto pb-1">
-          {gameState.your_hand.map(card => {
-            const canPlay = landActions.some(a => a.action?.PlayLand === card.object_id)
-            const canCast = castActions.some(a => {
-              const id = a.action?.CastSpell?.[0]
-              return id === card.object_id
-            })
-            const isPlayable = canPlay || canCast
-
-            return (
-              <div
-                key={card.object_id}
-                className={`relative w-[80px] h-[112px] rounded cursor-pointer transition-all duration-200 hover:-translate-y-3 hover:scale-105 animate-card-enter ${
-                  isPlayable ? 'ring-2 ring-[#c9a227] animate-pulse-gold' : ''
-                }`}
-                title={`${card.name}\n${card.mana_cost}\n${card.oracle_text}`}
-                onClick={() => {
-                  if (canPlay) {
-                    const action = landActions.find(a => a.action?.PlayLand === card.object_id)
-                    if (action) sendAction(action.action)
-                  } else if (canCast) {
-                    const action = castActions.find(a => a.action?.CastSpell?.[0] === card.object_id)
-                    if (action) sendAction(action.action)
-                  }
-                }}
-              >
-                <img
-                  src={scryfallSmallUrl(card.name)}
-                  alt={card.name}
-                  className="w-full h-full rounded object-cover"
-                  loading="lazy"
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).style.display = 'none'
-                    ;(e.target as HTMLImageElement).nextElementSibling?.classList.remove('hidden')
-                  }}
-                />
-                <div className="hidden absolute inset-0 p-1 flex flex-col justify-between text-[8px] bg-[#1a1a2e] rounded border border-[#444]">
-                  <div className="font-bold text-white truncate">{card.name}</div>
-                  <div className="text-gray-400">{card.mana_cost}</div>
-                  {card.power !== null && (
-                    <div className="text-white text-right">{card.power}/{card.toughness}</div>
-                  )}
+              return (
+                <div
+                  key={card.object_id}
+                  className={`relative w-[72px] h-[100px] rounded cursor-pointer transition-all duration-200 hover:-translate-y-3 hover:scale-110 hover:z-10 animate-card-enter shrink-0 ${
+                    isPlayable ? 'ring-2 ring-[#c9a227] animate-pulse-gold' : ''
+                  }`}
+                  title={`${card.name}\n${card.mana_cost}\n${card.type_line}\n${card.oracle_text}`}
+                  onClick={() => handleCardClick(card)}
+                >
+                  <img
+                    src={scryfallSmallUrl(card.name)}
+                    alt={card.name}
+                    className="w-full h-full rounded object-cover"
+                    loading="lazy"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).style.display = 'none'
+                      const fallback = (e.target as HTMLImageElement).nextElementSibling
+                      if (fallback) fallback.classList.remove('hidden')
+                    }}
+                  />
+                  <div className="hidden absolute inset-0 p-1 flex flex-col justify-between text-[7px] bg-[#1a1a2e] rounded border border-[#444]">
+                    <div className="font-bold text-white truncate">{card.name}</div>
+                    <div className="text-gray-400 truncate">{card.mana_cost}</div>
+                    {card.power !== null && (
+                      <div className="text-white text-right">{card.power}/{card.toughness}</div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            )
-          })}
+              )
+            })}
+          </div>
+
+          {/* Right: Action buttons + mana */}
+          <div className="flex flex-col items-end gap-1.5 shrink-0">
+            {/* Mana pool */}
+            <ManaPoolDisplay pool={gameState.your_mana_pool} />
+            {/* Life total */}
+            <div className="bg-green-900/50 border border-green-700/60 px-2.5 py-0.5 rounded-lg">
+              <span className="text-green-400 font-bold text-base">{gameState.your_life}</span>
+            </div>
+            {/* Action buttons */}
+            <div className="flex items-center gap-1.5">
+              {isMyTurn && passAction && !isAutoPassing && (
+                <button
+                  onClick={() => sendAction(passAction.action)}
+                  className="px-4 py-1 bg-[#c9a227] text-black font-bold text-sm rounded hover:bg-[#d4ad2e] transition-colors"
+                >
+                  Pass
+                </button>
+              )}
+              {isMyTurn && !isAutoPassing && (
+                <button
+                  onClick={() => sendAction({ PassPriority: null })}
+                  className="px-3 py-1 bg-[#333] text-gray-300 text-xs rounded hover:bg-[#444] transition-colors"
+                  title="Pass through all remaining phases"
+                >
+                  F6
+                </button>
+              )}
+              <button
+                onClick={() => sendAction({ Concede: null })}
+                className="px-3 py-1 bg-[#222] text-red-400/70 text-xs rounded hover:bg-[#333] hover:text-red-400 transition-colors"
+              >
+                Concede
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Action bar */}
-      <div className="flex items-center justify-between px-4 py-2 bg-[#0f0f1a] border-t border-[#333]">
-        {/* Left: your zones */}
-        <div className="flex items-center gap-2">
-          {/* Your library */}
-          <div className="flex items-center gap-1" title="Library">
-            <div className="w-[32px] h-[45px] bg-[#2a1a3e] border border-[#555] rounded text-[9px] flex items-center justify-center text-gray-300 font-bold">
-              {gameState.your_library_size}
-            </div>
-            <span className="text-[10px] text-gray-500">Lib</span>
-          </div>
-          {/* Your graveyard */}
-          <div className="flex items-center gap-1" title="Graveyard">
-            <div className="w-[32px] h-[45px] bg-[#1a1a1a] border border-[#444] rounded text-[9px] flex items-center justify-center text-gray-400">
-              {gameState.your_graveyard.length}
-            </div>
-            <span className="text-[10px] text-gray-500">GY</span>
-          </div>
-          {/* Your life */}
-          <div className="ml-2 bg-green-900/50 border border-green-700 px-3 py-1 rounded">
-            <span className="text-green-400 font-bold text-lg">{gameState.your_life}</span>
-          </div>
-        </div>
-
-        {/* Center: action buttons */}
-        <div className="flex items-center gap-2">
-          {isMyTurn && passAction && (
-            <button
-              onClick={() => sendAction(passAction.action)}
-              className="px-5 py-1.5 bg-[#c9a227] text-black font-bold rounded hover:bg-[#d4ad2e] transition-colors"
-            >
-              Pass
-            </button>
-          )}
-          {isMyTurn && (
-            <button
-              onClick={() => sendAction({ PassPriority: null })}
-              className="px-4 py-1.5 bg-[#333] text-white rounded hover:bg-[#444] text-sm transition-colors"
-            >
-              F6
-            </button>
-          )}
-          <button
-            onClick={() => sendAction({ Concede: null })}
-            className="px-4 py-1.5 bg-[#333] text-red-400 rounded hover:bg-[#444] text-sm transition-colors"
-          >
-            Concede
-          </button>
-        </div>
-
-        {/* Right: mana pool */}
-        <div className="flex items-center gap-2 text-sm text-gray-400">
-          <span>Mana:</span>
-          <ManaPoolDisplay pool={gameState.your_mana_pool} />
-        </div>
-      </div>
-
-      {/* Error display */}
+      {/* ===== ERROR OVERLAY ===== */}
       {error && (
-        <div className="absolute top-12 left-1/2 -translate-x-1/2 bg-red-900 text-white px-4 py-2 rounded shadow-lg">
+        <div className="absolute top-14 left-1/2 -translate-x-1/2 bg-red-900/90 text-white px-4 py-2 rounded-lg shadow-lg text-sm animate-fade-in z-50">
           {error}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ===== Sub-components =====
+
+function LibraryVisual({ count, small }: { count: number; small?: boolean }) {
+  const w = small ? 'w-[36px]' : 'w-[55px]'
+  const h = small ? 'h-[50px]' : 'h-[77px]'
+  return (
+    <div className={`relative ${w} ${h}`} title={`Library: ${count} cards`}>
+      {/* Stacked card backs */}
+      <div className="absolute inset-0 bg-[#2a1a3e] border border-[#555] rounded translate-x-0.5 translate-y-0.5" />
+      <div className="absolute inset-0 bg-[#2a1a3e] border border-[#555] rounded translate-x-[1px] translate-y-[1px]" />
+      <div className="relative w-full h-full bg-gradient-to-br from-[#3a2a5e] to-[#1a0a2e] border border-[#666] rounded flex items-center justify-center">
+        <span className="text-white font-bold text-sm">{count}</span>
+      </div>
+    </div>
+  )
+}
+
+function GraveyardVisual({ cards, small }: { cards: CardView[]; small?: boolean }) {
+  const w = small ? 'w-[36px]' : 'w-[55px]'
+  const h = small ? 'h-[50px]' : 'h-[77px]'
+  return (
+    <div className={`relative ${w} ${h}`} title={`Graveyard: ${cards.length} cards`}>
+      {cards.length > 0 ? (
+        <>
+          <img
+            src={scryfallSmallUrl(cards[cards.length - 1].name)}
+            alt={cards[cards.length - 1].name}
+            className="w-full h-full rounded object-cover opacity-60"
+            loading="lazy"
+          />
+          <div className="absolute bottom-0 right-0 bg-black/80 text-white text-[9px] font-bold px-1 rounded-tl">
+            {cards.length}
+          </div>
+        </>
+      ) : (
+        <div className="w-full h-full bg-[#1a1a1a] border border-[#333] rounded flex items-center justify-center text-gray-600 text-[8px]">
+          GY
         </div>
       )}
     </div>
@@ -360,7 +457,7 @@ function PermanentCard({ perm, isOwn, highlight, onClick }: {
         highlight ? 'ring-2 ring-[#c9a227] animate-pulse-gold' : ''
       } ${onClick ? 'cursor-pointer hover:ring-1 hover:ring-[#c9a227] hover:scale-105' : ''}`}
       onClick={onClick}
-      title={`${perm.name}${perm.keywords.length > 0 ? '\n' + perm.keywords.join(', ') : ''}`}
+      title={`${perm.name}${perm.keywords.length > 0 ? '\n' + perm.keywords.join(', ') : ''}${perm.summoning_sick ? '\nSummoning sick' : ''}`}
     >
       <img
         src={scryfallSmallUrl(perm.name)}
@@ -381,9 +478,9 @@ function PermanentCard({ perm, isOwn, highlight, onClick }: {
           <div className="text-white text-right font-bold">{perm.power}/{perm.toughness}</div>
         )}
       </div>
-      {/* P/T overlay — only for creatures (non-zero P/T) */}
+      {/* P/T overlay */}
       {perm.power !== null && (perm.power !== 0 || perm.toughness !== 0) && (
-        <div className="absolute bottom-0 right-0 bg-black/70 text-white text-[9px] font-bold px-1 rounded-tl rounded-br">
+        <div className="absolute bottom-0 right-0 bg-black/80 text-white text-[9px] font-bold px-1 rounded-tl rounded-br">
           {perm.power}/{perm.toughness}
           {perm.damage_marked > 0 && <span className="text-red-400"> -{perm.damage_marked}</span>}
         </div>
@@ -391,6 +488,10 @@ function PermanentCard({ perm, isOwn, highlight, onClick }: {
       {/* Tapped indicator */}
       {perm.tapped && (
         <div className="absolute top-0 left-0 bg-black/70 text-gray-400 text-[7px] px-0.5 rounded-br">T</div>
+      )}
+      {/* Summoning sick indicator */}
+      {perm.summoning_sick && !perm.tapped && isOwn && (
+        <div className="absolute top-0 right-0 bg-yellow-900/80 text-yellow-400 text-[6px] px-0.5 rounded-bl">S</div>
       )}
     </div>
   )
@@ -406,9 +507,9 @@ function ManaPoolDisplay({ pool }: { pool: ManaPoolView }) {
     ['C', pool.colorless, 'text-gray-300'],
   ]
   const active = parts.filter(([, count]) => count > 0)
-  if (active.length === 0) return <span className="text-gray-600">empty</span>
+  if (active.length === 0) return <span className="text-gray-600 text-xs">No mana</span>
   return (
-    <span className="flex gap-1">
+    <span className="flex gap-1 text-sm font-bold">
       {active.map(([sym, count, color]) => (
         <span key={sym} className={color}>{count}{sym}</span>
       ))}
