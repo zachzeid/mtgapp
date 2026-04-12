@@ -48,6 +48,10 @@ struct SpawnAiRequest {
     model: String,
     #[serde(default = "default_region")]
     region: String,
+    #[serde(default = "default_format")]
+    format: String,
+    #[serde(default = "default_colors")]
+    colors: String,
 }
 
 fn default_model() -> String {
@@ -55,6 +59,12 @@ fn default_model() -> String {
 }
 fn default_region() -> String {
     "us-east-1".to_string()
+}
+fn default_format() -> String {
+    "standard".to_string()
+}
+fn default_colors() -> String {
+    "R,G".to_string()
 }
 
 #[derive(Serialize)]
@@ -73,52 +83,41 @@ async fn spawn_ai(
         return Err(StatusCode::NOT_FOUND);
     }
 
-    // Build a default deck for the AI from the card store
+    // Build a deck for the AI by calling our own generate endpoint
     let deck: Vec<String> = {
-        let store = &room_manager.card_store;
-        let mut deck_names = Vec::new();
-        // Simple deck: forests + basic creatures
-        if let Some(card) = store.find_by_name("Forest") {
-            for _ in 0..17 {
-                deck_names.push(card.name.clone());
+        let url = format!(
+            "http://127.0.0.1:8080/api/decks/generate?format={}&colors={}",
+            req.format, req.colors
+        );
+        match reqwest::get(&url).await {
+            Ok(resp) => {
+                if let Ok(data) = resp.json::<serde_json::Value>().await {
+                    data["cards"]
+                        .as_array()
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(|v| v.as_str().map(String::from))
+                                .collect()
+                        })
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                }
             }
+            Err(_) => Vec::new(),
         }
-        if let Some(card) = store.find_by_name("Mountain") {
-            for _ in 0..3 {
-                deck_names.push(card.name.clone());
-            }
-        }
-        if let Some(card) = store.find_by_name("Grizzly Bears") {
-            for _ in 0..4 {
-                deck_names.push(card.name.clone());
-            }
-        }
-        if let Some(card) = store.find_by_name("Llanowar Elves") {
-            for _ in 0..4 {
-                deck_names.push(card.name.clone());
-            }
-        }
-        if let Some(card) = store.find_by_name("Giant Spider") {
-            for _ in 0..4 {
-                deck_names.push(card.name.clone());
-            }
-        }
-        if let Some(card) = store.find_by_name("Giant Growth") {
-            for _ in 0..4 {
-                deck_names.push(card.name.clone());
-            }
-        }
-        if let Some(card) = store.find_by_name("Lightning Bolt") {
-            for _ in 0..4 {
-                deck_names.push(card.name.clone());
-            }
-        }
-        // Pad to 40 with forests
-        while deck_names.len() < 40 {
-            deck_names.push("Forest".to_string());
-        }
-        deck_names
     };
+
+    if deck.is_empty() {
+        eprintln!("Failed to generate AI deck, using fallback");
+        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    println!(
+        "Generated {} card deck for AI in {} format",
+        deck.len(),
+        req.format
+    );
 
     let code_clone = code.clone();
     let _model = req.model;

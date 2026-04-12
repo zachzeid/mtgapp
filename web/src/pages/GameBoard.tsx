@@ -226,14 +226,21 @@ export default function GameBoard() {
       </div>
 
       {/* ===== TURN / PHASE INDICATOR ===== */}
-      <div className={`px-4 py-2 ${phaseBgColor(gameState.phase, gameState.step)} border-y border-[#333] text-center shrink-0 transition-colors duration-300`}>
+      <div className={`px-4 py-2 ${phaseBgColor(gameState.phase, gameState.step)} border-y ${isMyTurn && !isAutoPassing ? 'border-[#c9a227]' : 'border-[#333]'} text-center shrink-0 transition-colors duration-300`}>
         <div className="flex items-center justify-center gap-3">
           <span className="text-gray-500 text-xs">Turn {gameState.turn_number}</span>
           <span className={`font-bold text-sm ${phaseColor(gameState.phase, gameState.step)}`}>
             {phaseLabel(gameState.phase, gameState.step)}
           </span>
           {isMyTurn && !isAutoPassing && (
-            <span className="text-[#c9a227] text-xs font-bold animate-pulse">Your Priority</span>
+            <span className="bg-[#c9a227] text-black text-xs font-bold px-2 py-0.5 rounded animate-pulse">
+              YOUR TURN
+            </span>
+          )}
+          {!isMyTurn && !isAutoPassing && gameState.priority_holder && (
+            <span className="text-gray-500 text-xs">
+              {gameState.priority_holder}&apos;s turn
+            </span>
           )}
           {isAutoPassing && (
             <span className="text-gray-500 text-xs italic">auto-passing...</span>

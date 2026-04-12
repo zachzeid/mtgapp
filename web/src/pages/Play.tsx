@@ -33,10 +33,17 @@ export default function Play() {
       setRoomCode(code)
 
       if (vsAi) {
+        // Pass the deck format so AI generates a matching deck
+        const deckFormat = savedDecks[selectedDeck]?.format || 'standard'
         await fetch(`/api/rooms/${code}/ai`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model: 'us.anthropic.claude-sonnet-4-20250514-v1:0', region: 'us-east-1' }),
+          body: JSON.stringify({
+            model: 'us.anthropic.claude-sonnet-4-20250514-v1:0',
+            region: 'us-east-1',
+            format: deckFormat,
+            colors: 'R,G',
+          }),
         })
       }
 
