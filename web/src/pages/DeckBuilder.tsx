@@ -1,9 +1,8 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { searchCards } from '../api/cards'
 import { useDeckStore } from '../stores/deckStore'
 import CardImage from '../components/CardImage'
-import ManaSymbols from '../components/ManaSymbols'
 import type { CardSearchResult } from '../types/game'
 
 export default function DeckBuilder() {
@@ -14,6 +13,10 @@ export default function DeckBuilder() {
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(false)
+  const [hasMore, setHasMore] = useState(true)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const observerRef = useRef<IntersectionObserver | null>(null)
+  const sentinelRef = useRef<HTMLDivElement>(null)
 
   const { currentDeck, addCard, removeCard, setDeckName, saveDeck, loadDeck, newDeck, savedDecks, loadSavedDecks } = useDeckStore()
 
@@ -21,19 +24,21 @@ export default function DeckBuilder() {
     loadSavedDecks()
   }, [loadSavedDecks])
 
-  const doSearch = useCallback(async (p: number = 1) => {
+  // Initial search and filter changes — reset results
+  const doSearch = useCallback(async () => {
     setLoading(true)
+    setPage(1)
     try {
       const res = await searchCards({
         name: query || undefined,
         type: typeFilter || undefined,
         color: colorFilter || undefined,
-        page: p,
-        limit: 20,
+        page: 1,
+        limit: 40,
       })
       setResults(res.cards)
       setTotal(res.total)
-      setPage(p)
+      setHasMore(res.cards.length < res.total)
     } catch (e) {
       console.error('Search failed:', e)
     } finally {
@@ -41,18 +46,58 @@ export default function DeckBuilder() {
     }
   }, [query, typeFilter, colorFilter])
 
+  // Load more for infinite scroll
+  const loadMore = useCallback(async () => {
+    if (loading || !hasMore) return
+    setLoading(true)
+    const nextPage = page + 1
+    try {
+      const res = await searchCards({
+        name: query || undefined,
+        type: typeFilter || undefined,
+        color: colorFilter || undefined,
+        page: nextPage,
+        limit: 40,
+      })
+      setResults(prev => [...prev, ...res.cards])
+      setPage(nextPage)
+      setHasMore(results.length + res.cards.length < res.total)
+    } catch (e) {
+      console.error('Load more failed:', e)
+    } finally {
+      setLoading(false)
+    }
+  }, [loading, hasMore, page, query, typeFilter, colorFilter, results.length])
+
   useEffect(() => {
-    doSearch(1)
+    doSearch()
   }, [doSearch])
 
-  // Group deck cards by type
+  // Intersection observer for infinite scroll
+  useEffect(() => {
+    if (observerRef.current) observerRef.current.disconnect()
+
+    observerRef.current = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && hasMore && !loading) {
+          loadMore()
+        }
+      },
+      { threshold: 0.1 }
+    )
+
+    if (sentinelRef.current) {
+      observerRef.current.observe(sentinelRef.current)
+    }
+
+    return () => observerRef.current?.disconnect()
+  }, [hasMore, loading, loadMore])
+
+  // Group deck cards by name with count
   const grouped = currentDeck.cards.reduce<Record<string, number>>((acc, name) => {
     acc[name] = (acc[name] || 0) + 1
     return acc
   }, {})
-
-  // Suppress unused import warning - ManaSymbols available for card detail usage
-  void ManaSymbols
 
   return (
     <div className="min-h-screen bg-[#0a0a15] text-white flex flex-col">
@@ -121,14 +166,14 @@ export default function DeckBuilder() {
 
           {/* Results info */}
           <div className="px-3 py-1 text-xs text-gray-500">
-            {loading ? 'Searching...' : `${total} cards found`}
+            {loading && results.length === 0 ? 'Searching...' : `${total} cards found · Showing ${results.length}`}
           </div>
 
-          {/* Card Grid */}
-          <div className="flex-1 overflow-y-auto p-2">
+          {/* Card Grid — infinite scroll */}
+          <div ref={scrollRef} className="flex-1 overflow-y-auto p-2">
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2">
-              {results.map((card) => (
-                <div key={card.id} className="flex flex-col items-center gap-1">
+              {results.map((card, i) => (
+                <div key={`${card.id}-${i}`} className="flex flex-col items-center gap-1">
                   <CardImage
                     card={card}
                     onClick={() => addCard(card.name)}
@@ -138,25 +183,15 @@ export default function DeckBuilder() {
               ))}
             </div>
 
-            {/* Pagination */}
-            {total > 20 && (
-              <div className="flex justify-center gap-2 py-4">
-                <button
-                  onClick={() => doSearch(page - 1)}
-                  disabled={page <= 1}
-                  className="px-3 py-1 bg-[#333] rounded text-sm disabled:opacity-30"
-                >
-                  ← Prev
-                </button>
-                <span className="text-sm text-gray-400 py-1">Page {page} of {Math.ceil(total / 20)}</span>
-                <button
-                  onClick={() => doSearch(page + 1)}
-                  disabled={page * 20 >= total}
-                  className="px-3 py-1 bg-[#333] rounded text-sm disabled:opacity-30"
-                >
-                  Next →
-                </button>
+            {/* Sentinel for infinite scroll */}
+            {hasMore && (
+              <div ref={sentinelRef} className="flex justify-center py-6">
+                {loading && <div className="text-gray-500 text-sm">Loading more cards...</div>}
               </div>
+            )}
+
+            {!hasMore && results.length > 0 && (
+              <div className="text-center py-4 text-gray-600 text-sm">All {total} cards loaded</div>
             )}
           </div>
         </div>
