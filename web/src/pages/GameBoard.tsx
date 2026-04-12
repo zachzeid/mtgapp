@@ -4,6 +4,13 @@ import { GameConnection } from '../api/websocket'
 import { useGameStore } from '../stores/gameStore'
 import type { PermanentView, LegalActionView, ManaPoolView } from '../types/game'
 
+function scryfallSmallUrl(name: string): string {
+  let cleanName = name
+  if (cleanName.startsWith('A-')) cleanName = cleanName.slice(2)
+  if (cleanName.includes(' // ')) cleanName = cleanName.split(' // ')[0]
+  return `https://api.scryfall.com/cards/named?fuzzy=${encodeURIComponent(cleanName)}&format=image&version=small`
+}
+
 export default function GameBoard() {
   const { roomCode } = useParams<{ roomCode: string }>()
   const connRef = useRef<GameConnection | null>(null)
@@ -222,8 +229,8 @@ export default function GameBoard() {
             return (
               <div
                 key={card.object_id}
-                className={`relative w-[80px] h-[112px] bg-[#1a1a2e] border rounded cursor-pointer transition-all hover:-translate-y-1 ${
-                  isPlayable ? 'border-[#c9a227] ring-1 ring-[#c9a227]/50' : 'border-[#444]'
+                className={`relative w-[80px] h-[112px] rounded cursor-pointer transition-all hover:-translate-y-2 ${
+                  isPlayable ? 'ring-2 ring-[#c9a227] shadow-lg shadow-[#c9a227]/30' : ''
                 }`}
                 title={`${card.name}\n${card.mana_cost}\n${card.oracle_text}`}
                 onClick={() => {
@@ -236,17 +243,22 @@ export default function GameBoard() {
                   }
                 }}
               >
-                <div className="absolute inset-0 p-1 flex flex-col justify-between text-[8px]">
-                  <div>
-                    <div className="font-bold text-white truncate">{card.name}</div>
-                    <div className="text-gray-400">{card.mana_cost}</div>
-                  </div>
-                  <div>
-                    {card.type_line && <div className="text-gray-500 truncate">{card.type_line}</div>}
-                    {card.power !== null && (
-                      <div className="text-white text-right">{card.power}/{card.toughness}</div>
-                    )}
-                  </div>
+                <img
+                  src={scryfallSmallUrl(card.name)}
+                  alt={card.name}
+                  className="w-full h-full rounded object-cover"
+                  loading="lazy"
+                  onError={(e) => {
+                    (e.target as HTMLImageElement).style.display = 'none'
+                    ;(e.target as HTMLImageElement).nextElementSibling?.classList.remove('hidden')
+                  }}
+                />
+                <div className="hidden absolute inset-0 p-1 flex flex-col justify-between text-[8px] bg-[#1a1a2e] rounded border border-[#444]">
+                  <div className="font-bold text-white truncate">{card.name}</div>
+                  <div className="text-gray-400">{card.mana_cost}</div>
+                  {card.power !== null && (
+                    <div className="text-white text-right">{card.power}/{card.toughness}</div>
+                  )}
                 </div>
               </div>
             )
@@ -306,26 +318,43 @@ function PermanentCard({ perm, isOwn, highlight, onClick }: {
 }) {
   return (
     <div
-      className={`relative w-[65px] h-[91px] rounded border flex flex-col justify-between p-1 text-[7px] transition-all ${
+      className={`relative w-[75px] h-[105px] rounded transition-all ${
         perm.tapped ? 'rotate-12 opacity-70' : ''
       } ${
-        isOwn
-          ? highlight
-            ? 'bg-[#1a2e1a] border-[#c9a227] cursor-pointer ring-1 ring-[#c9a227]/50'
-            : 'bg-[#1a2e1a] border-[#4a4]'
-          : 'bg-[#1a1a2e] border-[#444]'
+        highlight ? 'ring-2 ring-[#c9a227] shadow-lg shadow-[#c9a227]/30' : ''
       } ${onClick ? 'cursor-pointer hover:ring-1 hover:ring-[#c9a227]' : ''}`}
       onClick={onClick}
       title={`${perm.name}${perm.keywords.length > 0 ? '\n' + perm.keywords.join(', ') : ''}`}
     >
-      <div className="font-bold text-white truncate">{perm.name}</div>
+      <img
+        src={scryfallSmallUrl(perm.name)}
+        alt={perm.name}
+        className="w-full h-full rounded object-cover"
+        loading="lazy"
+        onError={(e) => {
+          (e.target as HTMLImageElement).style.display = 'none'
+          const fallback = (e.target as HTMLImageElement).nextElementSibling
+          if (fallback) fallback.classList.remove('hidden')
+        }}
+      />
+      <div className={`hidden absolute inset-0 rounded border p-1 text-[7px] flex flex-col justify-between ${
+        isOwn ? 'bg-[#1a2e1a] border-[#4a4]' : 'bg-[#1a1a2e] border-[#444]'
+      }`}>
+        <div className="font-bold text-white truncate">{perm.name}</div>
+        {perm.power !== null && (
+          <div className="text-white text-right font-bold">{perm.power}/{perm.toughness}</div>
+        )}
+      </div>
+      {/* P/T overlay */}
       {perm.power !== null && (
-        <div className="text-white text-right font-bold text-[9px]">
+        <div className="absolute bottom-0 right-0 bg-black/70 text-white text-[9px] font-bold px-1 rounded-tl rounded-br">
           {perm.power}/{perm.toughness}
-          {perm.damage_marked > 0 && (
-            <span className="text-red-400 ml-0.5">(-{perm.damage_marked})</span>
-          )}
+          {perm.damage_marked > 0 && <span className="text-red-400"> -{perm.damage_marked}</span>}
         </div>
+      )}
+      {/* Tapped indicator */}
+      {perm.tapped && (
+        <div className="absolute top-0 left-0 bg-black/70 text-gray-400 text-[7px] px-0.5 rounded-br">T</div>
       )}
     </div>
   )
