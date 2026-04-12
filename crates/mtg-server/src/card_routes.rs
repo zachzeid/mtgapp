@@ -222,6 +222,8 @@ struct GeneratedDeck {
     cards: Vec<String>,
     card_count: usize,
     commander: Option<String>,
+    /// Map of card name → type line for display grouping
+    card_types: std::collections::HashMap<String, String>,
 }
 
 async fn generate_deck(
@@ -442,6 +444,27 @@ async fn generate_deck(
         format!("{} {} Deck", color_names.join("/"), format_str)
     };
 
+    // Build card type lookup
+    let mut card_types_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    for card_name in &deck_cards {
+        if !card_types_map.contains_key(card_name) {
+            // Look up the card in the store
+            if let Some(card) = store.find_by_name(card_name) {
+                let mut type_parts = Vec::new();
+                for st in &card.supertypes {
+                    type_parts.push(format!("{:?}", st));
+                }
+                for ct in &card.card_types {
+                    type_parts.push(format!("{:?}", ct));
+                }
+                if !card.subtypes.is_empty() {
+                    type_parts.push(format!("— {}", card.subtypes.join(" ")));
+                }
+                card_types_map.insert(card_name.clone(), type_parts.join(" "));
+            }
+        }
+    }
+
     let card_count = deck_cards.len();
     Json(GeneratedDeck {
         name: deck_name,
@@ -449,6 +472,7 @@ async fn generate_deck(
         cards: deck_cards,
         card_count,
         commander: commander_name,
+        card_types: card_types_map,
     })
 }
 

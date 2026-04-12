@@ -73,6 +73,8 @@ export default function DeckBuilder() {
     return () => document.removeEventListener('mousedown', handler)
   }, [setDropdownOpen])
 
+  const [deckCommander, setDeckCommander] = useState<string | null>(null)
+
   const generateDeck = async () => {
     setGenerating(true)
     try {
@@ -80,6 +82,12 @@ export default function DeckBuilder() {
       const res = await fetch(`/api/decks/generate?format=${genFormat}&colors=${colors}`)
       const data = await res.json()
       setDeck(data.name, data.cards, data.format)
+      // Update card type cache from server response
+      if (data.card_types) {
+        setCardTypeCache(prev => ({ ...prev, ...data.card_types }))
+      }
+      // Track commander
+      setDeckCommander(data.commander || null)
     } catch (e) {
       console.error('Deck generation failed:', e)
     } finally {
@@ -193,18 +201,19 @@ export default function DeckBuilder() {
 
   // Group by card type category
   const getCategory = (name: string): string => {
+    // Commander is explicitly tracked
+    if (deckCommander && name === deckCommander) return 'Commander'
+    if (basicLands.includes(name)) return 'Lands'
     const typeLine = cardTypeCache[name] || ''
     const tl = typeLine.toLowerCase()
-    if (basicLands.includes(name)) return 'Lands'
     if (tl.includes('land')) return 'Lands'
-    if (tl.includes('legendary creature') && isCommander && grouped[name] === 1 &&
-        currentDeck.cards.indexOf(name) === 0) return 'Commander'
     if (tl.includes('creature')) return 'Creatures'
     if (tl.includes('instant')) return 'Instants'
     if (tl.includes('sorcery')) return 'Sorceries'
     if (tl.includes('enchantment')) return 'Enchantments'
     if (tl.includes('artifact')) return 'Artifacts'
     if (tl.includes('planeswalker')) return 'Planeswalkers'
+    if (typeLine) return 'Other'
     return 'Other'
   }
 
