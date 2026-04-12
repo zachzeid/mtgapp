@@ -6,6 +6,7 @@ members = [
     "crates/mtg-cards",
     "crates/mtg-cli",
     "crates/mtg-import",
+    "crates/mtg-ai",
 ]
 
 [workspace.package]
@@ -25,3 +26,6 @@ clap = { version = "4", features = ["derive"] }
 colored = "2"
 rusqlite = { version = "0.32", features = ["bundled"] }
 bincode = "1"
+aws-config = "1"
+aws-sdk-bedrockruntime = "1"
+tokio = { version = "1", features = ["full"] }
