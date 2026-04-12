@@ -36,7 +36,7 @@ pub fn get_player_action(state: &GameState, player_id: PlayerId) -> Option<Actio
 
     let player = state.player(player_id);
     println!("  Actions available to {}:", player.name);
-    println!("    [p] Pass priority  [f6] Pass rest of turn");
+    println!("    [p] Pass priority  [f6] Pass rest of turn  [i <id>] Inspect card");
     println!("    [q] Concede");
 
     // Show tappable lands/mana abilities on the battlefield
@@ -130,6 +130,15 @@ pub fn get_player_action(state: &GameState, player_id: PlayerId) -> Option<Actio
         }
         if input == "q" {
             return Some(Action::Concede);
+        }
+        // Inspect a card by object ID
+        if let Some(rest) = input.strip_prefix("i ") {
+            if let Ok(id) = rest.trim().parse::<u64>() {
+                inspect_card(state, GameObjectId(id));
+            } else {
+                println!("  Usage: i <object_id>");
+            }
+            continue;
         }
         // Tap a land for mana (mana ability — activates immediately, no stack)
         if let Some(rest) = input.strip_prefix("t ") {
@@ -383,4 +392,101 @@ fn handle_prompt(state: &GameState, prompt: &mtg_types::prompt::EnginePrompt) ->
             }
         }
     }
+}
+
+fn inspect_card(state: &GameState, obj_id: GameObjectId) {
+    let Some(obj) = state.object(obj_id) else {
+        println!("  Object {} not found.", obj_id.0);
+        return;
+    };
+    let Some(card) = state.card(obj.card_id) else {
+        println!("  Card data not found for object {}.", obj_id.0);
+        return;
+    };
+
+    println!("  ┌─────────────────────────────────────");
+    println!("  │ {}", card.name);
+
+    // Mana cost
+    if !card.mana_cost.symbols.is_empty() {
+        let cost_str: Vec<String> = card
+            .mana_cost
+            .symbols
+            .iter()
+            .map(|s| match s {
+                mtg_types::mana::ManaSymbol::Colored(c) => match c {
+                    mtg_types::color::Color::White => "{W}".to_string(),
+                    mtg_types::color::Color::Blue => "{U}".to_string(),
+                    mtg_types::color::Color::Black => "{B}".to_string(),
+                    mtg_types::color::Color::Red => "{R}".to_string(),
+                    mtg_types::color::Color::Green => "{G}".to_string(),
+                },
+                mtg_types::mana::ManaSymbol::Generic(n) => format!("{{{}}}", n),
+                mtg_types::mana::ManaSymbol::Colorless(n) => format!("{{C{}}}", n),
+                mtg_types::mana::ManaSymbol::X => "{X}".to_string(),
+            })
+            .collect();
+        println!("  │ Cost: {}", cost_str.join(""));
+    }
+
+    // Type line
+    let mut type_line = String::new();
+    for st in &card.supertypes {
+        type_line.push_str(&format!("{:?} ", st));
+    }
+    for ct in &card.card_types {
+        type_line.push_str(&format!("{:?} ", ct));
+    }
+    if !card.subtypes.is_empty() {
+        type_line.push_str("— ");
+        type_line.push_str(&card.subtypes.join(" "));
+    }
+    println!("  │ {}", type_line.trim());
+
+    // Oracle text
+    if !card.oracle_text.is_empty() {
+        println!("  │");
+        for line in card.oracle_text.lines() {
+            println!("  │ {}", line);
+        }
+    }
+
+    // P/T or Loyalty
+    if let (Some(p), Some(t)) = (card.power, card.toughness) {
+        println!("  │ {}/{}", p, t);
+    }
+    if let Some(l) = card.loyalty {
+        println!("  │ Loyalty: {}", l);
+    }
+
+    // Keywords
+    if !card.keywords.is_empty() {
+        let kws: Vec<String> = card.keywords.iter().map(|k| format!("{:?}", k)).collect();
+        println!("  │ Keywords: {}", kws.join(", "));
+    }
+
+    // Effective stats (if on battlefield)
+    if obj.zone == mtg_types::zone::Zone::Battlefield {
+        if let Some(stats) = mtg_engine::effects::calculate_effective_stats(state, obj_id) {
+            println!("  │");
+            println!(
+                "  │ Effective: {}/{} (controller: {})",
+                stats.power,
+                stats.toughness,
+                state.player(stats.controller).name
+            );
+            if stats.keywords != card.keywords {
+                let kws: Vec<String> = stats.keywords.iter().map(|k| format!("{:?}", k)).collect();
+                println!("  │ Effective keywords: {}", kws.join(", "));
+            }
+        }
+        if obj.tapped {
+            println!("  │ (tapped)");
+        }
+        if obj.damage_marked > 0 {
+            println!("  │ Damage marked: {}", obj.damage_marked);
+        }
+    }
+
+    println!("  └─────────────────────────────────────");
 }
