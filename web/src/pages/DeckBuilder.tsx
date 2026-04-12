@@ -193,6 +193,34 @@ export default function DeckBuilder() {
     setCardTypeCache(newCache)
   }, [results])
 
+  // Fetch types for deck cards not in cache (survives page refresh)
+  useEffect(() => {
+    const missing = [...new Set(currentDeck.cards)].filter(name => !cardTypeCache[name] && !basicLands.includes(name))
+    if (missing.length === 0) return
+
+    Promise.all(
+      missing.map(name =>
+        searchCards({ name, limit: 1 }).then(res => {
+          if (res.cards.length > 0) {
+            return { name, type_line: res.cards[0].type_line }
+          }
+          return null
+        }).catch(() => null)
+      )
+    ).then(results => {
+      const newCache: Record<string, string> = {}
+      for (const r of results) {
+        if (r) newCache[r.name] = r.type_line
+      }
+      if (Object.keys(newCache).length > 0) {
+        setCardTypeCache(prev => ({ ...prev, ...newCache }))
+      }
+    })
+  }, [currentDeck.cards.join(',')]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const [deckView, setDeckView] = useState<'list' | 'cards'>('list')
+  const [deckCardIndex, setDeckCardIndex] = useState<number | null>(null)
+
   // Group deck cards by name with count
   const grouped = currentDeck.cards.reduce<Record<string, number>>((acc, name) => {
     acc[name] = (acc[name] || 0) + 1
@@ -423,6 +451,20 @@ export default function DeckBuilder() {
               <span className={`text-sm whitespace-nowrap ${currentDeck.cards.length > maxDeckSize ? 'text-red-400 font-bold' : currentDeck.cards.length === maxDeckSize ? 'text-green-400' : 'text-gray-400'}`}>
                 {currentDeck.cards.length}/{maxDeckSize}
               </span>
+              <div className="flex gap-1">
+                <button
+                  onClick={() => setDeckView('list')}
+                  className={`px-2 py-0.5 rounded text-xs ${deckView === 'list' ? 'bg-[#c9a227] text-black' : 'bg-[#333] text-gray-400'}`}
+                >
+                  List
+                </button>
+                <button
+                  onClick={() => setDeckView('cards')}
+                  className={`px-2 py-0.5 rounded text-xs ${deckView === 'cards' ? 'bg-[#c9a227] text-black' : 'bg-[#333] text-gray-400'}`}
+                >
+                  Cards
+                </button>
+              </div>
             </div>
           </div>
 
@@ -465,10 +507,28 @@ export default function DeckBuilder() {
             </button>
           </div>
 
-          {/* Card list — grouped by type */}
+          {/* Card list — grouped by type or visual grid */}
           <div className="flex-1 overflow-y-auto p-2 text-sm min-h-0">
             {Object.entries(grouped).length === 0 ? (
               <div className="text-gray-500 text-center mt-8">Click cards to add them to your deck</div>
+            ) : deckView === 'cards' ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-1">
+                {Object.entries(grouped).map(([name, count], idx) => (
+                  <div key={name} className="relative">
+                    <CardImage
+                      card={{ name }}
+                      size="normal"
+                      onClick={() => setDeckCardIndex(idx)}
+                    />
+                    {count > 1 && (
+                      <span className="absolute top-1 right-1 bg-[#c9a227] text-black text-[10px] font-bold px-1.5 py-0.5 rounded-full">
+                        {count}x
+                      </span>
+                    )}
+                    <div className="text-[9px] text-gray-400 truncate text-center mt-0.5">{name}</div>
+                  </div>
+                ))}
+              </div>
             ) : (
               categoryOrder
                 .filter(cat => categorized[cat] && categorized[cat].length > 0)
@@ -592,6 +652,34 @@ export default function DeckBuilder() {
           hasNext={selectedCardIndex < results.length - 1}
         />
       )}
+
+      {deckCardIndex !== null && (() => {
+        const deckCardList: CardSearchResult[] = Object.entries(grouped).map(([name]) => ({
+          id: 0,
+          name,
+          mana_cost: '',
+          cmc: 0,
+          type_line: cardTypeCache[name] || '',
+          oracle_text: '',
+          power: null,
+          toughness: null,
+          loyalty: null,
+          keywords: [],
+        }))
+        const card = deckCardList[deckCardIndex]
+        if (!card) return null
+        return (
+          <CardModal
+            card={card}
+            onClose={() => setDeckCardIndex(null)}
+            onPrev={() => setDeckCardIndex(i => i !== null && i > 0 ? i - 1 : i)}
+            onNext={() => setDeckCardIndex(i => i !== null && i < deckCardList.length - 1 ? i + 1 : i)}
+            onAddToDeck={(name) => addCardChecked(name)}
+            hasPrev={deckCardIndex > 0}
+            hasNext={deckCardIndex < deckCardList.length - 1}
+          />
+        )
+      })()}
     </div>
   )
 }
