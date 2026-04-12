@@ -126,12 +126,25 @@ export default function GameBoard() {
       {/* Opponent info bar */}
       <div className="flex items-center justify-between px-4 py-2 bg-[#1a1a2e] border-b border-[#333]">
         <div className="flex items-center gap-3">
-          <div className="bg-red-700 text-white px-3 py-0.5 rounded font-bold">{gameState.opponent.life}</div>
+          <div className="bg-red-700 text-white px-3 py-0.5 rounded font-bold text-lg">{gameState.opponent.life}</div>
           <span className="font-bold">{gameState.opponent.name}</span>
         </div>
-        <div className="flex gap-4 text-sm text-gray-400">
+        <div className="flex gap-4 text-sm text-gray-400 items-center">
           <span>Hand: {gameState.opponent.hand_size}</span>
-          <span>Library: {gameState.opponent.library_size}</span>
+          {/* Opponent library */}
+          <div className="flex items-center gap-1">
+            <div className="w-[30px] h-[42px] bg-[#2a1a3e] border border-[#555] rounded text-[8px] flex items-center justify-center text-gray-400">
+              {gameState.opponent.library_size}
+            </div>
+            <span className="text-[10px]">Library</span>
+          </div>
+          {/* Opponent graveyard */}
+          <div className="flex items-center gap-1">
+            <div className="w-[30px] h-[42px] bg-[#1a1a1a] border border-[#444] rounded text-[8px] flex items-center justify-center text-gray-500">
+              {gameState.opponent.graveyard.length}
+            </div>
+            <span className="text-[10px]">GY</span>
+          </div>
         </div>
       </div>
 
@@ -229,8 +242,8 @@ export default function GameBoard() {
             return (
               <div
                 key={card.object_id}
-                className={`relative w-[80px] h-[112px] rounded cursor-pointer transition-all hover:-translate-y-2 ${
-                  isPlayable ? 'ring-2 ring-[#c9a227] shadow-lg shadow-[#c9a227]/30' : ''
+                className={`relative w-[80px] h-[112px] rounded cursor-pointer transition-all duration-200 hover:-translate-y-3 hover:scale-105 animate-card-enter ${
+                  isPlayable ? 'ring-2 ring-[#c9a227] animate-pulse-gold' : ''
                 }`}
                 title={`${card.name}\n${card.mana_cost}\n${card.oracle_text}`}
                 onClick={() => {
@@ -267,36 +280,59 @@ export default function GameBoard() {
       </div>
 
       {/* Action bar */}
-      <div className="flex items-center justify-center gap-3 px-4 py-2 bg-[#0f0f1a] border-t border-[#333]">
-        {isMyTurn && passAction && (
+      <div className="flex items-center justify-between px-4 py-2 bg-[#0f0f1a] border-t border-[#333]">
+        {/* Left: your zones */}
+        <div className="flex items-center gap-2">
+          {/* Your library */}
+          <div className="flex items-center gap-1" title="Library">
+            <div className="w-[32px] h-[45px] bg-[#2a1a3e] border border-[#555] rounded text-[9px] flex items-center justify-center text-gray-300 font-bold">
+              {gameState.your_library_size}
+            </div>
+            <span className="text-[10px] text-gray-500">Lib</span>
+          </div>
+          {/* Your graveyard */}
+          <div className="flex items-center gap-1" title="Graveyard">
+            <div className="w-[32px] h-[45px] bg-[#1a1a1a] border border-[#444] rounded text-[9px] flex items-center justify-center text-gray-400">
+              {gameState.your_graveyard.length}
+            </div>
+            <span className="text-[10px] text-gray-500">GY</span>
+          </div>
+          {/* Your life */}
+          <div className="ml-2 bg-green-900/50 border border-green-700 px-3 py-1 rounded">
+            <span className="text-green-400 font-bold text-lg">{gameState.your_life}</span>
+          </div>
+        </div>
+
+        {/* Center: action buttons */}
+        <div className="flex items-center gap-2">
+          {isMyTurn && passAction && (
+            <button
+              onClick={() => sendAction(passAction.action)}
+              className="px-5 py-1.5 bg-[#c9a227] text-black font-bold rounded hover:bg-[#d4ad2e] transition-colors"
+            >
+              Pass
+            </button>
+          )}
+          {isMyTurn && (
+            <button
+              onClick={() => sendAction({ PassPriority: null })}
+              className="px-4 py-1.5 bg-[#333] text-white rounded hover:bg-[#444] text-sm transition-colors"
+            >
+              F6
+            </button>
+          )}
           <button
-            onClick={() => sendAction(passAction.action)}
-            className="px-5 py-1.5 bg-[#c9a227] text-black font-bold rounded hover:bg-[#d4ad2e]"
+            onClick={() => sendAction({ Concede: null })}
+            className="px-4 py-1.5 bg-[#333] text-red-400 rounded hover:bg-[#444] text-sm transition-colors"
           >
-            Pass
+            Concede
           </button>
-        )}
-        {isMyTurn && (
-          <button
-            onClick={() => sendAction({ PassPriority: null })}
-            className="px-4 py-1.5 bg-[#333] text-white rounded hover:bg-[#444] text-sm"
-          >
-            F6
-          </button>
-        )}
-        <button
-          onClick={() => sendAction({ Concede: null })}
-          className="px-4 py-1.5 bg-[#333] text-red-400 rounded hover:bg-[#444] text-sm"
-        >
-          Concede
-        </button>
-        <div className="ml-4 text-sm text-gray-400 flex items-center gap-2">
+        </div>
+
+        {/* Right: mana pool */}
+        <div className="flex items-center gap-2 text-sm text-gray-400">
           <span>Mana:</span>
           <ManaPoolDisplay pool={gameState.your_mana_pool} />
-        </div>
-        <div className="ml-4 text-sm">
-          <span className="text-green-500 font-bold">{gameState.your_life}</span>
-          <span className="text-gray-500 ml-1">life</span>
         </div>
       </div>
 
@@ -318,11 +354,11 @@ function PermanentCard({ perm, isOwn, highlight, onClick }: {
 }) {
   return (
     <div
-      className={`relative w-[75px] h-[105px] rounded transition-all ${
+      className={`relative w-[75px] h-[105px] rounded transition-all duration-300 animate-card-enter ${
         perm.tapped ? 'rotate-12 opacity-70' : ''
       } ${
-        highlight ? 'ring-2 ring-[#c9a227] shadow-lg shadow-[#c9a227]/30' : ''
-      } ${onClick ? 'cursor-pointer hover:ring-1 hover:ring-[#c9a227]' : ''}`}
+        highlight ? 'ring-2 ring-[#c9a227] animate-pulse-gold' : ''
+      } ${onClick ? 'cursor-pointer hover:ring-1 hover:ring-[#c9a227] hover:scale-105' : ''}`}
       onClick={onClick}
       title={`${perm.name}${perm.keywords.length > 0 ? '\n' + perm.keywords.join(', ') : ''}`}
     >
@@ -345,8 +381,8 @@ function PermanentCard({ perm, isOwn, highlight, onClick }: {
           <div className="text-white text-right font-bold">{perm.power}/{perm.toughness}</div>
         )}
       </div>
-      {/* P/T overlay */}
-      {perm.power !== null && (
+      {/* P/T overlay — only for creatures (non-zero P/T) */}
+      {perm.power !== null && (perm.power !== 0 || perm.toughness !== 0) && (
         <div className="absolute bottom-0 right-0 bg-black/70 text-white text-[9px] font-bold px-1 rounded-tl rounded-br">
           {perm.power}/{perm.toughness}
           {perm.damage_marked > 0 && <span className="text-red-400"> -{perm.damage_marked}</span>}
