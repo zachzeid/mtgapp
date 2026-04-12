@@ -5,6 +5,7 @@ use tokio::sync::{mpsc, Mutex};
 use uuid::Uuid;
 
 use mtg_cards::store::CardStore;
+use mtg_types::action::Action;
 use mtg_types::card::CardId;
 use mtg_types::player::PlayerId;
 
@@ -21,6 +22,8 @@ pub struct Room {
     pub code: RoomCode,
     pub status: RoomStatus,
     pub players: Vec<PendingPlayer>,
+    /// Sender half of the action channel once the game session has started.
+    pub action_tx: Option<mpsc::UnboundedSender<(PlayerId, Action)>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -51,6 +54,7 @@ impl RoomManager {
             code: code.clone(),
             status: RoomStatus::Waiting,
             players: Vec::new(),
+            action_tx: None,
         };
         self.rooms.lock().await.insert(code.clone(), room);
         code
@@ -111,6 +115,11 @@ impl RoomManager {
 
         room.status = RoomStatus::Playing;
 
+        // Create the action channel; store the sender in the room so WebSocket
+        // handlers can forward player actions into the game session.
+        let (action_tx, action_rx) = mpsc::unbounded_channel::<(PlayerId, Action)>();
+        room.action_tx = Some(action_tx);
+
         // Extract player info
         let players: Vec<(String, Vec<CardId>, mpsc::UnboundedSender<ServerMessage>)> = room
             .players
@@ -121,7 +130,17 @@ impl RoomManager {
         Some(GameStartInfo {
             code: code.to_string(),
             players,
+            action_rx,
         })
+    }
+
+    /// Clone the action sender for the room, if the game session has started.
+    pub async fn get_action_tx(
+        &self,
+        code: &str,
+    ) -> Option<mpsc::UnboundedSender<(PlayerId, Action)>> {
+        let rooms = self.rooms.lock().await;
+        rooms.get(code).and_then(|r| r.action_tx.clone())
     }
 
     pub async fn finish_room(&self, code: &str) {
@@ -135,6 +154,7 @@ impl RoomManager {
 pub struct GameStartInfo {
     pub code: String,
     pub players: Vec<(String, Vec<CardId>, mpsc::UnboundedSender<ServerMessage>)>,
+    pub action_rx: mpsc::UnboundedReceiver<(PlayerId, Action)>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]

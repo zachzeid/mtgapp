@@ -76,7 +76,7 @@ async fn handle_socket(socket: WebSocket, code: String, room_manager: Arc<RoomMa
     }
 
     // Join the room
-    let (_player_id, _tx, mut server_rx) = match room_manager
+    let (player_id, _tx, mut server_rx) = match room_manager
         .join_player(&code, player_name.clone(), deck)
         .await
     {
@@ -121,12 +121,22 @@ async fn handle_socket(socket: WebSocket, code: String, room_manager: Arc<RoomMa
         }
     });
 
-    // Read WebSocket messages (actions forwarded in future via game session channels)
+    // Read WebSocket messages and forward actions to the game session.
+    let rm_recv = room_manager.clone();
+    let code_recv = code.clone();
     let recv_task = tokio::spawn(async move {
         while let Some(Ok(msg)) = ws_receiver.next().await {
-            if let Message::Text(_text) = msg {
-                // Actions will be forwarded to game session in a future iteration
-                // when the session exposes an action channel.
+            if let Message::Text(text) = msg {
+                match serde_json::from_str::<ClientMessage>(&text) {
+                    Ok(ClientMessage::Action { action }) => {
+                        // Retrieve the action sender from the room (set once game starts).
+                        if let Some(action_tx) = rm_recv.get_action_tx(&code_recv).await {
+                            let _ = action_tx.send((player_id, action));
+                        }
+                    }
+                    Ok(_) => {} // Ignore other client messages (e.g. duplicate Join)
+                    Err(e) => eprintln!("Failed to parse client message: {}", e),
+                }
             }
         }
     });
