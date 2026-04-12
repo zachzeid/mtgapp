@@ -83,7 +83,8 @@ fn main() {
 
     draw_opening_hands(&mut state, 7).unwrap();
 
-    // Advance through the beginning phase (untap auto-executes and advances to upkeep)
+    // Execute the first turn's untap step, then advance to upkeep
+    mtg_engine::turn_actions::execute_untap_step(&mut state);
     let _ = mtg_engine::priority::advance_step(&mut state);
 
     println!("Game started! {} players.\n", cli.players);

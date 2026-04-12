@@ -120,9 +120,7 @@ fn handle_pass_priority(state: &mut GameState, player_id: PlayerId) -> Result<()
             // Advance to next step
             let turn_over = priority::advance_step(state);
             if turn_over {
-                priority::start_next_turn(state);
-                // Advance through the new turn's Untap step to Upkeep (with priority)
-                priority::advance_step(state);
+                start_new_turn(state);
             }
             return Ok(());
         }
@@ -130,8 +128,7 @@ fn handle_pass_priority(state: &mut GameState, player_id: PlayerId) -> Result<()
         if state.stack.is_empty() {
             let turn_over = priority::advance_step(state);
             if turn_over {
-                priority::start_next_turn(state);
-                priority::advance_step(state);
+                start_new_turn(state);
             }
         } else {
             // Resolve top of stack
@@ -215,6 +212,18 @@ fn handle_play_land(
     priority::reset_passes(state);
 
     Ok(())
+}
+
+/// Start a new turn: advance the active player, execute untap, advance to upkeep.
+fn start_new_turn(state: &mut GameState) {
+    priority::start_next_turn(state);
+    if state.game_over {
+        return;
+    }
+    // start_next_turn sets phase to Untap — execute it directly
+    crate::turn_actions::execute_untap_step(state);
+    // Advance from Untap to Upkeep (which has priority)
+    priority::advance_step(state);
 }
 
 fn handle_concede(state: &mut GameState, player_id: PlayerId) -> Result<(), GameError> {
