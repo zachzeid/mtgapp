@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 
+mod card_routes;
 mod protocol;
 mod room;
 mod routes;
@@ -21,7 +22,8 @@ async fn main() {
 
     let app = Router::new()
         .merge(routes::api_routes(room_manager.clone()))
-        .merge(websocket::ws_routes(room_manager))
+        .merge(websocket::ws_routes(room_manager.clone()))
+        .merge(card_routes::card_routes(room_manager))
         .layer(CorsLayer::permissive());
 
     let addr = "0.0.0.0:8080";
