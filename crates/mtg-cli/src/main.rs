@@ -1,16 +1,18 @@
 mod display;
 mod input;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
 use clap::Parser;
 
 use mtg_cards::db::CardDatabase;
+use mtg_cards::store::CardStore;
 use mtg_engine::action::apply_action;
 use mtg_engine::game::{new_game, GameConfig};
 use mtg_engine::zones::draw_opening_hands;
 use mtg_types::action::Action;
-use mtg_types::card::CardId;
+use mtg_types::card::{Card, CardId};
 use mtg_types::format::FormatRules;
 use mtg_types::player::PlayerId;
 
@@ -24,6 +26,10 @@ struct Cli {
     /// RNG seed for deterministic games
     #[arg(short, long, default_value = "42")]
     seed: u64,
+
+    /// Path to card binary cache (from import-cards.sh). Falls back to test cards if not found.
+    #[arg(long, default_value = "data/cards.bin")]
+    cards: String,
 }
 
 fn main() {
@@ -32,13 +38,28 @@ fn main() {
     println!("MTG Arena — Rules Engine CLI");
     println!("============================\n");
 
-    let db = CardDatabase::with_test_cards();
-
-    let deck: Vec<CardId> = std::iter::repeat_n(CardId(1), 17)
-        .chain(std::iter::repeat_n(CardId(10), 6))
-        .chain(std::iter::repeat_n(CardId(12), 4))
-        .chain(std::iter::repeat_n(CardId(20), 3))
-        .collect();
+    let cache_path = Path::new(&cli.cards);
+    let (registry, deck) = if cache_path.exists() {
+        match CardStore::load_from_cache(cache_path) {
+            Ok(store) => {
+                println!("Loaded {} cards from {}", store.len(), cache_path.display());
+                let deck = build_real_deck(&store);
+                let registry = store.into_registry();
+                (registry, deck)
+            }
+            Err(e) => {
+                println!("Failed to load card cache: {}. Using test cards.", e);
+                build_test_setup()
+            }
+        }
+    } else {
+        println!(
+            "No card cache found at {}. Using test cards.",
+            cache_path.display()
+        );
+        println!("  Run ./scripts/import-cards.sh to import real cards.\n");
+        build_test_setup()
+    };
 
     let player_names: Vec<String> = (0..cli.players)
         .map(|i| format!("Player {}", i + 1))
@@ -58,7 +79,6 @@ fn main() {
         seed: cli.seed,
     };
 
-    let registry = db.into_registry();
     let mut state = new_game(config, registry);
 
     draw_opening_hands(&mut state, 7).unwrap();
@@ -108,7 +128,6 @@ fn main() {
                     state = new_state;
                 }
                 Err(_) => {
-                    // If auto-pass fails (e.g., combat step needs declaration), clear F6
                     f6_active.remove(&acting_player);
                 }
             }
@@ -127,13 +146,12 @@ fn main() {
                 }
             },
             None => {
-                // F6 pressed — enable auto-pass for this player
+                // F6 pressed
                 println!(
                     "  {} will auto-pass for the rest of this turn.",
                     state.player(acting_player).name
                 );
                 f6_active.insert(acting_player);
-                // Immediately pass this priority
                 match apply_action(&state, acting_player, &Action::PassPriority) {
                     Ok(new_state) => {
                         state = new_state;
@@ -146,4 +164,52 @@ fn main() {
             }
         }
     }
+}
+
+/// Build a deck from real card data, using well-known card names.
+fn build_real_deck(store: &CardStore) -> Vec<CardId> {
+    let mut deck = Vec::new();
+
+    // Try to build a green creature deck with some removal
+    let card_counts: Vec<(&str, usize)> = vec![
+        ("Forest", 17),
+        ("Mountain", 3),
+        ("Grizzly Bears", 4),
+        ("Llanowar Elves", 4),
+        ("Giant Spider", 3),
+        ("Giant Growth", 4),
+        ("Lightning Bolt", 3),
+        ("Naturalize", 2),
+    ];
+
+    for (name, count) in &card_counts {
+        if let Some(card) = store.find_by_name(name) {
+            for _ in 0..*count {
+                deck.push(card.id);
+            }
+        }
+    }
+
+    // If we couldn't build a full deck, pad with forests
+    if deck.len() < 40 {
+        if let Some(forest) = store.find_by_name("Forest") {
+            while deck.len() < 40 {
+                deck.push(forest.id);
+            }
+        }
+    }
+
+    println!("Built deck with {} cards from real card data.", deck.len());
+    deck
+}
+
+/// Fall back to test cards when no card cache is available.
+fn build_test_setup() -> (HashMap<CardId, Card>, Vec<CardId>) {
+    let db = CardDatabase::with_test_cards();
+    let deck: Vec<CardId> = std::iter::repeat_n(CardId(1), 17)
+        .chain(std::iter::repeat_n(CardId(10), 6))
+        .chain(std::iter::repeat_n(CardId(12), 4))
+        .chain(std::iter::repeat_n(CardId(20), 3))
+        .collect();
+    (db.into_registry(), deck)
 }
