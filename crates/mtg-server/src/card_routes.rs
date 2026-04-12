@@ -20,6 +20,7 @@ pub fn card_routes(room_manager: Arc<RoomManager>) -> Router {
         .route("/api/cards", get(search_cards))
         .route("/api/cards/autocomplete", get(autocomplete))
         .route("/api/decks/generate", get(generate_deck))
+        .route("/api/sets", get(list_sets))
         .route("/api/cards/{id}", get(get_card))
         .route("/api/cards/{id}/printings", get(get_printings))
         .with_state(room_manager)
@@ -32,6 +33,7 @@ struct SearchParams {
     card_type: Option<String>,
     color: Option<String>,
     format: Option<String>,
+    set: Option<String>,
     max_cmc: Option<u32>,
     page: Option<usize>,
     limit: Option<usize>,
@@ -105,6 +107,17 @@ async fn search_cards(
     let mut results: Vec<&Card> = store.search(&query);
     // Filter out Alchemy (A-) and other digital-only cards that lack Scryfall images
     results.retain(|c| !c.name.starts_with("A-"));
+
+    // Filter by set if specified
+    if let Some(ref set_code) = params.set {
+        let set_lower = set_code.to_lowercase();
+        results.retain(|card| {
+            rm.card_store.get_metadata(card.id)
+                .map(|metas| metas.iter().any(|m| m.set_code.to_lowercase() == set_lower))
+                .unwrap_or(false)
+        });
+    }
+
     // Sort by name for consistent pagination
     results.sort_by(|a, b| a.name.cmp(&b.name));
 
@@ -353,6 +366,36 @@ async fn generate_deck(
         cards: deck_cards,
         card_count,
     })
+}
+
+#[derive(Serialize)]
+struct SetInfo {
+    code: String,
+    name: String,
+}
+
+async fn list_sets(
+    State(rm): State<Arc<RoomManager>>,
+) -> Json<Vec<SetInfo>> {
+    let mut sets: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+
+    // Iterate all cards and collect unique sets from metadata
+    for card in rm.card_store.all_cards().values() {
+        if let Some(metas) = rm.card_store.get_metadata(card.id) {
+            for meta in metas {
+                if !sets.contains_key(&meta.set_code) {
+                    sets.insert(meta.set_code.clone(), meta.set_name.clone());
+                }
+            }
+        }
+    }
+
+    let mut result: Vec<SetInfo> = sets.into_iter()
+        .map(|(code, name)| SetInfo { code, name })
+        .collect();
+    result.sort_by(|a, b| a.name.cmp(&b.name));
+
+    Json(result)
 }
 
 fn card_to_response(card: &Card) -> CardResponse {
