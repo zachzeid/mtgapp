@@ -8,7 +8,7 @@ use mtg_engine::game::GameState;
 use mtg_types::action::Action;
 use mtg_types::player::PlayerId;
 
-const SYSTEM_PROMPT: &str = r#"You are an expert Magic: The Gathering player. You are playing a game and must choose actions to win.
+pub const SYSTEM_PROMPT: &str = r#"You are an expert Magic: The Gathering player. You are playing a game and must choose actions to win.
 
 Key rules:
 - Play lands to generate mana (tap lands with tap_for_mana tools before casting spells)
@@ -33,6 +33,10 @@ pub struct AiPlayer {
 }
 
 impl AiPlayer {
+    pub fn client_ref(&self) -> &crate::bedrock::BedrockClient {
+        &self.client
+    }
+
     pub async fn new(config: AiConfig) -> Result<Self, Box<dyn std::error::Error>> {
         let show_thoughts = config.show_thoughts;
         let client = BedrockClient::new(&config).await?;
