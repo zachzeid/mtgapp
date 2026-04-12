@@ -30,9 +30,26 @@ struct Cli {
     /// Path to card binary cache (from import-cards.sh). Falls back to test cards if not found.
     #[arg(long, default_value = "data/cards.bin")]
     cards: String,
+
+    /// AI players (comma-separated: p1, p2, or p1,p2)
+    #[arg(long)]
+    ai: Option<String>,
+
+    /// Bedrock model ID for AI players
+    #[arg(long, default_value = "us.anthropic.claude-sonnet-4-20250514-v1:0")]
+    model: String,
+
+    /// Show AI thinking/reasoning
+    #[arg(long)]
+    show_thoughts: bool,
+
+    /// AWS region for Bedrock
+    #[arg(long, default_value = "us-east-1")]
+    region: String,
 }
 
-fn main() {
+#[tokio::main]
+async fn main() {
     let cli = Cli::parse();
 
     println!("MTG Arena — Rules Engine CLI");
@@ -79,6 +96,33 @@ fn main() {
         seed: cli.seed,
     };
 
+    // Parse AI players
+    let mut ai_players: HashMap<PlayerId, mtg_ai::ai_player::AiPlayer> = HashMap::new();
+    if let Some(ref ai_str) = cli.ai {
+        let ai_config = mtg_ai::config::AiConfig {
+            model_id: cli.model.clone(),
+            region: cli.region.clone(),
+            show_thoughts: cli.show_thoughts,
+        };
+        for part in ai_str.split(',') {
+            match part.trim() {
+                "p1" => {
+                    let ai = mtg_ai::ai_player::AiPlayer::new(ai_config.clone())
+                        .await
+                        .expect("Failed to create AI");
+                    ai_players.insert(PlayerId(0), ai);
+                }
+                "p2" => {
+                    let ai = mtg_ai::ai_player::AiPlayer::new(ai_config.clone())
+                        .await
+                        .expect("Failed to create AI");
+                    ai_players.insert(PlayerId(1), ai);
+                }
+                other => eprintln!("Unknown AI player: {}. Use p1 or p2.", other),
+            }
+        }
+    }
+
     let mut state = new_game(config, registry);
 
     draw_opening_hands(&mut state, 7).unwrap();
@@ -121,6 +165,39 @@ fn main() {
         } else {
             break;
         };
+
+        // Before getting player action, check if this player is AI
+        if let Some(ai) = ai_players.get(&acting_player) {
+            // AI player
+            match ai.choose_action(&state, acting_player).await {
+                Ok(action) => {
+                    let name = state.player(acting_player).name.clone();
+                    println!("  [{}] {:?}", name, action);
+                    match apply_action(&state, acting_player, &action) {
+                        Ok(new_state) => {
+                            state = new_state;
+                        }
+                        Err(e) => {
+                            println!("  AI Error: {}", e);
+                            if let Ok(s) =
+                                apply_action(&state, acting_player, &Action::PassPriority)
+                            {
+                                state = s;
+                            }
+                        }
+                    }
+                }
+                Err(e) => {
+                    println!("  AI Error: {}. Passing.", e);
+                    if let Ok(s) = apply_action(&state, acting_player, &Action::PassPriority) {
+                        state = s;
+                    }
+                }
+            }
+            continue;
+        }
+
+        // Human player — existing code...
 
         // If this player has F6 active, auto-pass (but not for prompts or combat declarations)
         if f6_active.contains(&acting_player) && state.prompt.is_none() {
