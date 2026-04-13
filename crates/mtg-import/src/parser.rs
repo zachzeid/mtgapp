@@ -139,7 +139,12 @@ fn map_card(id: CardId, raw: &MtgjsonCard) -> Card {
     let keywords: Vec<KeywordAbility> =
         raw.keywords.iter().filter_map(|s| map_keyword(s)).collect();
 
-    let abilities = build_intrinsic_abilities(&subtypes);
+    let oracle_text = raw.text.clone().unwrap_or_default();
+
+    let mut abilities = build_intrinsic_abilities(&subtypes);
+    let parsed =
+        crate::oracle_parser::parse_oracle_to_abilities(&oracle_text, &card_types, &keywords);
+    abilities.extend(parsed);
 
     Card {
         id,
@@ -148,7 +153,7 @@ fn map_card(id: CardId, raw: &MtgjsonCard) -> Card {
         supertypes,
         card_types,
         subtypes,
-        oracle_text: raw.text.clone().unwrap_or_default(),
+        oracle_text,
         power: raw.power.as_deref().and_then(parse_pt),
         toughness: raw.toughness.as_deref().and_then(parse_pt),
         loyalty: raw.loyalty.as_deref().and_then(parse_pt),

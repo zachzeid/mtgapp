@@ -1,4 +1,5 @@
 mod cache;
+pub(crate) mod oracle_parser;
 mod parser;
 mod sqlite;
 
