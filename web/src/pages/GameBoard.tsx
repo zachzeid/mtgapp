@@ -97,6 +97,7 @@ export default function GameBoard() {
 
   const [showLog, setShowLog] = useState(false)
   const [targetingSpell, setTargetingSpell] = useState<{ cardName: string; objectId: number; options: typeof castActions } | null>(null)
+  const [hoveredCard, setHoveredCard] = useState<{ name: string; x: number; y: number } | null>(null)
   const logEndRef = useRef<HTMLDivElement>(null)
   const isMyTurn = gameState?.priority_holder === 'you'
 
@@ -105,16 +106,28 @@ export default function GameBoard() {
     setTargetingSpell(null)
   }, [gameState?.step, gameState?.turn_number])
 
-  // Auto-pass when only action is pass_priority
+  // Smart auto-pass: only when there's truly nothing to do
+  // Do NOT auto-pass when:
+  // - Stack has items (you might want to respond)
+  // - It's a combat step with attack/block options
+  // - You have castable instants (response opportunity)
   useEffect(() => {
     if (!gameState || !isMyTurn) return
     const actions = gameState.legal_actions
-    if (actions.length === 1 && actions[0].tool_name === 'pass_priority') {
-      const timer = setTimeout(() => {
-        sendAction(actions[0].action)
-      }, 300)
-      return () => clearTimeout(timer)
-    }
+
+    // Only auto-pass if the ONLY action is pass_priority
+    if (actions.length !== 1 || actions[0].tool_name !== 'pass_priority') return
+
+    // Don't auto-pass if there's stuff on the stack — that's your response window
+    if (gameState.stack.length > 0) return
+
+    // Don't auto-pass during combat declare steps
+    if (gameState.step === 'DeclareAttackers' || gameState.step === 'DeclareBlockers') return
+
+    const timer = setTimeout(() => {
+      sendAction(actions[0].action)
+    }, 500) // slightly slower for readability
+    return () => clearTimeout(timer)
   }, [gameState?.step, gameState?.turn_number, isMyTurn, gameState?.legal_actions, sendAction])
 
   // Waiting screen
@@ -250,7 +263,8 @@ export default function GameBoard() {
           <div className="text-gray-700 text-sm italic">No permanents</div>
         ) : (
           oppPerms.map(p => (
-            <PermanentCard key={p.object_id} perm={p} isOwn={false} />
+            <PermanentCard key={p.object_id} perm={p} isOwn={false}
+              onHover={(name, x, y) => name ? setHoveredCard({ name, x, y }) : setHoveredCard(null)} />
           ))
         )}
       </div>
@@ -335,6 +349,7 @@ export default function GameBoard() {
                 isOwn={true}
                 highlight={canTap}
                 onClick={() => handlePermanentClick(p)}
+                onHover={(name, x, y) => name ? setHoveredCard({ name, x, y }) : setHoveredCard(null)}
               />
             )
           })
@@ -367,8 +382,12 @@ export default function GameBoard() {
                   className={`relative w-[72px] h-[100px] rounded cursor-pointer transition-all duration-200 hover:-translate-y-3 hover:scale-110 hover:z-10 animate-card-enter shrink-0 ${
                     isPlayable ? 'ring-2 ring-[#c9a227] animate-pulse-gold' : ''
                   } group`}
-                  title={card.name}
                   onClick={() => handleCardClick(card)}
+                  onMouseEnter={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect()
+                    setHoveredCard({ name: card.name, x: rect.left + rect.width / 2, y: rect.top - 10 })
+                  }}
+                  onMouseLeave={() => setHoveredCard(null)}
                 >
                   <img
                     src={scryfallSmallUrl(card.name)}
@@ -466,6 +485,40 @@ export default function GameBoard() {
         </div>
       )}
 
+      {/* Card hover preview */}
+      {hoveredCard && (
+        <div
+          className="fixed z-50 pointer-events-none animate-fade-in"
+          style={{
+            left: Math.min(hoveredCard.x - 125, window.innerWidth - 260),
+            top: Math.max(hoveredCard.y - 360, 10),
+          }}
+        >
+          <img
+            src={`https://api.scryfall.com/cards/named?fuzzy=${encodeURIComponent(hoveredCard.name)}&format=image&version=normal`}
+            alt={hoveredCard.name}
+            className="w-[250px] rounded-lg shadow-2xl border-2 border-[#c9a227]"
+            onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }}
+          />
+        </div>
+      )}
+
+      {/* Stack response indicator */}
+      {isMyTurn && gameState.stack.length > 0 && (
+        <div className="absolute top-14 left-1/2 -translate-x-1/2 bg-orange-900/90 text-orange-200 px-4 py-2 rounded-lg shadow-lg text-sm animate-fade-in z-40 flex items-center gap-3">
+          <span>⚡ Respond to: {gameState.stack[gameState.stack.length - 1]?.description}</span>
+          <button
+            onClick={() => {
+              const pass = gameState.legal_actions.find(a => a.tool_name === 'pass_priority')
+              if (pass) sendAction(pass.action)
+            }}
+            className="px-3 py-1 bg-orange-700 rounded text-xs hover:bg-orange-600"
+          >
+            Allow (Pass)
+          </button>
+        </div>
+      )}
+
       {/* Error display */}
       {error && (
         <div className="absolute top-14 left-1/2 -translate-x-1/2 bg-red-900/90 text-white px-4 py-2 rounded-lg shadow-lg text-sm animate-fade-in z-50">
@@ -556,11 +609,12 @@ function GraveyardVisual({ cards, small }: { cards: CardView[]; small?: boolean 
   )
 }
 
-function PermanentCard({ perm, isOwn, highlight, onClick }: {
+function PermanentCard({ perm, isOwn, highlight, onClick, onHover }: {
   perm: PermanentView
   isOwn: boolean
   highlight?: boolean
   onClick?: () => void
+  onHover?: (name: string | null, x: number, y: number) => void
 }) {
   return (
     <div
@@ -570,6 +624,13 @@ function PermanentCard({ perm, isOwn, highlight, onClick }: {
         highlight ? 'ring-2 ring-[#c9a227] animate-pulse-gold' : ''
       } ${onClick ? 'cursor-pointer hover:ring-1 hover:ring-[#c9a227] hover:scale-105' : ''}`}
       onClick={onClick}
+      onMouseEnter={(e) => {
+        if (onHover) {
+          const rect = e.currentTarget.getBoundingClientRect()
+          onHover(perm.name, rect.left + rect.width / 2, rect.top - 10)
+        }
+      }}
+      onMouseLeave={() => onHover?.(null, 0, 0)}
       title={`${perm.name}${perm.keywords.length > 0 ? '\n' + perm.keywords.join(', ') : ''}${perm.summoning_sick ? '\nSummoning sick' : ''}`}
     >
       <img
