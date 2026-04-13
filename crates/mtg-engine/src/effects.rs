@@ -1,8 +1,10 @@
 use mtg_types::ability::{AbilityDef, CardFilter, ControllerFilter, KeywordAbility};
+use mtg_types::card::Card;
 use mtg_types::continuous::{
     ContinuousEffect, ContinuousEffectType, EffectDuration, EffectTarget, EffectiveStats,
 };
 use mtg_types::effect::{Effect, TargetRef};
+use mtg_types::mana::{ManaCost, ManaSymbol};
 use mtg_types::object::{CounterType, GameObjectId};
 use mtg_types::player::PlayerId;
 
@@ -70,6 +72,8 @@ pub fn calculate_effective_stats(
                 power += p;
                 toughness += t;
             }
+            // Cost reductions don't affect object stats
+            ContinuousEffectType::CostReduction { .. } => {}
         }
     }
 
@@ -108,6 +112,8 @@ pub fn effect_targets_object(
                 object_matches_filter(state, obj_id, controller, filter)
             }
         },
+        // Cost reductions don't target objects on the battlefield
+        ContinuousEffectType::CostReduction { .. } => false,
     }
 }
 
@@ -204,6 +210,49 @@ pub fn register_static_effects(state: &mut GameState, obj_id: GameObjectId) {
             }
         }
     }
+
+    // Check oracle text for cost reduction patterns (e.g., Ruby Medallion)
+    let text = card.oracle_text.to_lowercase();
+    if text.contains("spells you cast cost") && text.contains("less to cast") {
+        use mtg_types::card::CardType;
+        use mtg_types::color::Color;
+
+        let reduction = if text.contains("{2}") { 2 } else { 1 };
+
+        let affected_color = if text.contains("red spells") {
+            Some(Color::Red)
+        } else if text.contains("blue spells") {
+            Some(Color::Blue)
+        } else if text.contains("black spells") {
+            Some(Color::Black)
+        } else if text.contains("white spells") {
+            Some(Color::White)
+        } else if text.contains("green spells") {
+            Some(Color::Green)
+        } else {
+            None
+        };
+
+        let affected_type = if text.contains("creature spells") {
+            Some(CardType::Creature)
+        } else {
+            None
+        };
+
+        let controller = source_obj_controller.unwrap_or(PlayerId(0));
+        let timestamp = state.next_timestamp();
+        state.continuous_effects.push(ContinuousEffect {
+            source: obj_id,
+            effect_type: ContinuousEffectType::CostReduction {
+                affected_color,
+                affected_type,
+                reduction,
+                controller,
+            },
+            timestamp,
+            duration: EffectDuration::WhileSourceOnBattlefield,
+        });
+    }
 }
 
 fn convert_static_effect_to_continuous(
@@ -233,6 +282,64 @@ fn convert_static_effect_to_continuous(
         },
         _ => None,
     }
+}
+
+/// Calculate the total generic mana cost reduction for a spell being cast by a player.
+pub fn calculate_cost_reduction(state: &GameState, player_id: PlayerId, card: &Card) -> u32 {
+    let mut reduction: u32 = 0;
+
+    for effect in &state.continuous_effects {
+        if let ContinuousEffectType::CostReduction {
+            affected_color,
+            affected_type,
+            reduction: red,
+            controller,
+        } = &effect.effect_type
+        {
+            // Must be controlled by the casting player
+            if *controller != player_id {
+                continue;
+            }
+
+            // Check color match
+            if let Some(color) = affected_color {
+                if !card.color_identity.contains(*color) {
+                    continue;
+                }
+            }
+
+            // Check type match
+            if let Some(card_type) = affected_type {
+                if !card.card_types.contains(card_type) {
+                    continue;
+                }
+            }
+
+            reduction += red;
+        }
+    }
+
+    reduction
+}
+
+/// Reduce the generic mana component of a cost.
+/// Cost can't be reduced below its colored requirements.
+pub fn reduce_generic_cost(cost: &mut ManaCost, reduction: u32) {
+    let mut remaining = reduction;
+    // Find and reduce Generic symbols
+    for sym in &mut cost.symbols {
+        if remaining == 0 {
+            break;
+        }
+        if let ManaSymbol::Generic(ref mut n) = sym {
+            let reduce_by = remaining.min(*n);
+            *n -= reduce_by;
+            remaining -= reduce_by;
+        }
+    }
+    // Remove zero-cost generic symbols
+    cost.symbols
+        .retain(|s| !matches!(s, ManaSymbol::Generic(0)));
 }
 
 /// Remove all continuous effects whose source is the given object.
@@ -627,5 +734,186 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn test_cost_reduction() {
+        use mtg_types::color::Color;
+
+        let (mut state, _obj_ids) = base_state(vec![make_bear_card(1)]);
+
+        // Add a cost reduction: red spells cost {1} less
+        let source = GameObjectId(900);
+        state.continuous_effects.push(ContinuousEffect {
+            source,
+            effect_type: ContinuousEffectType::CostReduction {
+                affected_color: Some(Color::Red),
+                affected_type: None,
+                reduction: 1,
+                controller: PlayerId(0),
+            },
+            timestamp: 1,
+            duration: EffectDuration::WhileSourceOnBattlefield,
+        });
+
+        // A red card should get reduction
+        let red_card = Card {
+            id: CardId(100),
+            name: "Test Red Spell".to_string(),
+            mana_cost: ManaCost::parse("{2}{R}").unwrap(),
+            supertypes: vec![],
+            card_types: vec![CardType::Instant],
+            subtypes: vec![],
+            oracle_text: String::new(),
+            power: None,
+            toughness: None,
+            loyalty: None,
+            color_identity: ColorSet::from_colors(&[Color::Red]),
+            keywords: vec![],
+            abilities: vec![],
+        };
+
+        let reduction = calculate_cost_reduction(&state, PlayerId(0), &red_card);
+        assert_eq!(reduction, 1);
+
+        // A green card should NOT get reduction
+        let green_card = Card {
+            id: CardId(101),
+            name: "Test Green Spell".to_string(),
+            mana_cost: ManaCost::parse("{2}{G}").unwrap(),
+            supertypes: vec![],
+            card_types: vec![CardType::Creature],
+            subtypes: vec![],
+            oracle_text: String::new(),
+            power: Some(3),
+            toughness: Some(3),
+            loyalty: None,
+            color_identity: ColorSet::from_colors(&[Color::Green]),
+            keywords: vec![],
+            abilities: vec![],
+        };
+        let reduction = calculate_cost_reduction(&state, PlayerId(0), &green_card);
+        assert_eq!(reduction, 0);
+
+        // Wrong player should NOT get reduction
+        let reduction = calculate_cost_reduction(&state, PlayerId(1), &red_card);
+        assert_eq!(reduction, 0);
+    }
+
+    #[test]
+    fn test_cost_reduction_stacks() {
+        use mtg_types::color::Color;
+
+        let (mut state, _obj_ids) = base_state(vec![make_bear_card(1)]);
+
+        // Two medallions
+        for i in 0..2 {
+            state.continuous_effects.push(ContinuousEffect {
+                source: GameObjectId(900 + i),
+                effect_type: ContinuousEffectType::CostReduction {
+                    affected_color: Some(Color::Red),
+                    affected_type: None,
+                    reduction: 1,
+                    controller: PlayerId(0),
+                },
+                timestamp: i,
+                duration: EffectDuration::WhileSourceOnBattlefield,
+            });
+        }
+
+        let red_card = Card {
+            id: CardId(100),
+            name: "Test Red Spell".to_string(),
+            mana_cost: ManaCost::parse("{3}{R}").unwrap(),
+            supertypes: vec![],
+            card_types: vec![CardType::Instant],
+            subtypes: vec![],
+            oracle_text: String::new(),
+            power: None,
+            toughness: None,
+            loyalty: None,
+            color_identity: ColorSet::from_colors(&[Color::Red]),
+            keywords: vec![],
+            abilities: vec![],
+        };
+
+        let reduction = calculate_cost_reduction(&state, PlayerId(0), &red_card);
+        assert_eq!(reduction, 2);
+    }
+
+    #[test]
+    fn test_reduce_generic_cost() {
+        // Reduce {2}{R} by 1 -> {1}{R}
+        let mut cost = ManaCost::parse("{2}{R}").unwrap();
+        reduce_generic_cost(&mut cost, 1);
+        assert_eq!(cost.cmc(), 2); // Was 3, reduced by 1
+
+        // Reduce {2}{R} by 3 -> {R} (can't reduce below colored)
+        let mut cost2 = ManaCost::parse("{2}{R}").unwrap();
+        reduce_generic_cost(&mut cost2, 3);
+        assert_eq!(cost2.cmc(), 1); // Only {R} remains
+
+        // Can't reduce below colored requirements
+        let mut cost3 = ManaCost::parse("{R}{R}").unwrap();
+        reduce_generic_cost(&mut cost3, 1);
+        assert_eq!(cost3.cmc(), 2); // No generic to reduce
+    }
+
+    #[test]
+    fn test_reduce_generic_cost_removes_zero_symbols() {
+        let mut cost = ManaCost::parse("{1}{G}").unwrap();
+        reduce_generic_cost(&mut cost, 1);
+        // The Generic(0) should be removed
+        assert_eq!(cost.symbols.len(), 1);
+        assert!(matches!(
+            cost.symbols[0],
+            ManaSymbol::Colored(mtg_types::color::Color::Green)
+        ));
+    }
+
+    #[test]
+    fn test_register_static_effects_cost_reduction() {
+        use mtg_types::color::Color;
+
+        let medallion = Card {
+            id: CardId(50),
+            name: "Ruby Medallion".to_string(),
+            mana_cost: ManaCost::parse("{2}").unwrap(),
+            supertypes: vec![],
+            card_types: vec![CardType::Artifact],
+            subtypes: vec![],
+            oracle_text: "Red spells you cast cost {1} less to cast.".to_string(),
+            power: None,
+            toughness: None,
+            loyalty: None,
+            color_identity: ColorSet::new(),
+            keywords: vec![],
+            abilities: vec![],
+        };
+
+        let (mut state, obj_ids) = base_state(vec![medallion]);
+        let medallion_id = obj_ids[0];
+
+        assert_eq!(state.continuous_effects.len(), 0);
+        register_static_effects(&mut state, medallion_id);
+        assert_eq!(state.continuous_effects.len(), 1);
+
+        let effect = &state.continuous_effects[0];
+        assert_eq!(effect.source, medallion_id);
+        assert_eq!(effect.duration, EffectDuration::WhileSourceOnBattlefield);
+        match &effect.effect_type {
+            ContinuousEffectType::CostReduction {
+                affected_color,
+                affected_type,
+                reduction,
+                controller,
+            } => {
+                assert_eq!(*affected_color, Some(Color::Red));
+                assert_eq!(*affected_type, None);
+                assert_eq!(*reduction, 1);
+                assert_eq!(*controller, PlayerId(0));
+            }
+            other => panic!("Expected CostReduction, got {other:?}"),
+        }
     }
 }

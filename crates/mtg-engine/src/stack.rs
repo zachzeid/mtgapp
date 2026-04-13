@@ -85,23 +85,30 @@ pub fn cast_spell(
         card.mana_cost.clone()
     };
 
-    // 7. Pay mana cost
+    // 7. Apply cost reductions from continuous effects (e.g., Ruby Medallion)
+    let mut effective_cost = effective_cost;
+    let reduction = crate::effects::calculate_cost_reduction(state, player_id, &card);
+    if reduction > 0 {
+        crate::effects::reduce_generic_cost(&mut effective_cost, reduction);
+    }
+
+    // 8. Pay mana cost
     crate::mana::pay_mana_cost(state, player_id, &effective_cost)?;
 
-    // 8. Move card to Stack zone
+    // 9. Move card to Stack zone
     let new_obj_id = crate::zones::move_object(state, obj_id, Zone::Stack)?;
 
-    // 9. If from command zone, increment times_cast_from_command
+    // 10. If from command zone, increment times_cast_from_command
     if from_command {
         if let Some(obj) = state.object_mut(new_obj_id) {
             obj.times_cast_from_command += 1;
         }
     }
 
-    // 10. Extract spell effect
+    // 11. Extract spell effect
     let spell_effect = extract_spell_effect(&card);
 
-    // 11. Push StackItem::Spell
+    // 12. Push StackItem::Spell
     let stack_item_id = state.new_stack_item_id();
     let stack_item = StackItem {
         id: stack_item_id,
@@ -115,13 +122,13 @@ pub fn cast_spell(
     };
     state.stack.push(stack_item);
 
-    // 12. Emit SpellCast event
+    // 13. Emit SpellCast event
     state.pending_events.push(GameEvent::SpellCast {
         object_id: new_obj_id,
         controller: player_id,
     });
 
-    // 13. Reset priority passes
+    // 14. Reset priority passes
     crate::priority::reset_passes(state);
 
     Ok(())

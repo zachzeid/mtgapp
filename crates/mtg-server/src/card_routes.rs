@@ -280,7 +280,7 @@ async fn generate_deck(
                 }
                 // Prefer commanders with CMC 3-6
                 let cmc = card.mana_cost.cmc();
-                cmc >= 2 && cmc <= 7
+                (2..=7).contains(&cmc)
             })
             .collect();
 
@@ -288,7 +288,7 @@ async fn generate_deck(
         commander_candidates.sort_by_key(|c| {
             let cmc = c.mana_cost.cmc();
             // Prefer CMC 3-5
-            if cmc >= 3 && cmc <= 5 {
+            if (3..=5).contains(&cmc) {
                 0
             } else {
                 1

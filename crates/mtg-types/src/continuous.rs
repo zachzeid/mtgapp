@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ability::{CardFilter, KeywordAbility};
+use crate::card::CardType;
+use crate::color::Color;
 use crate::object::GameObjectId;
 use crate::player::PlayerId;
 
@@ -39,6 +41,16 @@ pub enum ContinuousEffectType {
         power: i32,
         toughness: i32,
     },
+    /// Cost reduction: "X spells you cast cost {N} less to cast"
+    CostReduction {
+        /// Which spells are affected (by color, type, etc.)
+        affected_color: Option<Color>,
+        affected_type: Option<CardType>,
+        /// How much generic mana to reduce
+        reduction: u32,
+        /// Who benefits
+        controller: PlayerId,
+    },
 }
 
 impl ContinuousEffectType {
@@ -50,6 +62,7 @@ impl ContinuousEffectType {
             | ContinuousEffectType::RemoveAllAbilities { .. } => 6,
             ContinuousEffectType::SetPT { .. } => 72,
             ContinuousEffectType::ModifyPT { .. } => 73,
+            ContinuousEffectType::CostReduction { .. } => 99,
         }
     }
 }
