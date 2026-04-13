@@ -1,4 +1,5 @@
 mod cache;
+mod llm_parser;
 pub(crate) mod oracle_parser;
 mod parser;
 mod sqlite;
@@ -20,6 +21,22 @@ struct Cli {
     /// Path to output binary cache
     #[arg(long, default_value = "data/cards.bin")]
     cache: PathBuf,
+
+    /// Run LLM parsing on cards without abilities (requires AWS credentials)
+    #[arg(long)]
+    llm_parse: bool,
+
+    /// Maximum number of cards to parse with LLM (default: 100)
+    #[arg(long, default_value = "100")]
+    llm_limit: usize,
+
+    /// Bedrock model ID for LLM parsing
+    #[arg(long, default_value = "us.anthropic.claude-sonnet-4-20250514-v1:0")]
+    llm_model: String,
+
+    /// AWS region for Bedrock
+    #[arg(long, default_value = "us-east-1")]
+    llm_region: String,
 }
 
 fn main() {
@@ -58,4 +75,19 @@ fn main() {
     println!("Binary cache written.");
 
     println!("\nImport complete!");
+
+    if cli.llm_parse {
+        println!("\nRunning LLM parser on unparsed cards...");
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            crate::llm_parser::run_llm_batch_parse(
+                &cli.cache,
+                &cli.llm_model,
+                &cli.llm_region,
+                cli.llm_limit,
+            )
+            .await
+        })
+        .expect("LLM parsing failed");
+    }
 }
