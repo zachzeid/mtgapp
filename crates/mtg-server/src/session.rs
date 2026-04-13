@@ -84,6 +84,13 @@ pub async fn run_game_session(start_info: GameStartInfo, card_store: Arc<CardSto
 
     println!("Game started in room {}", start_info.code);
 
+    println!(
+        "Game loop starting. Players: {:?}, Objects: {}, Battlefield: {}",
+        players.iter().map(|p| &p.name).collect::<Vec<_>>(),
+        state.objects.len(),
+        state.battlefield.len()
+    );
+
     // Main game loop — receive actions and process them
     loop {
         if state.game_over {
@@ -112,11 +119,38 @@ pub async fn run_game_session(start_info: GameStartInfo, card_store: Arc<CardSto
             break;
         };
 
-        // Wait for an action from the acting player
-        let (sender_id, action) = match action_rx.recv().await {
-            Some(msg) => msg,
-            None => break, // All senders dropped — clients disconnected
+        println!(
+            "Waiting for action from Player {} (phase: {:?}, step: {:?})",
+            acting_player.0, state.turn_phase.phase, state.turn_phase.step
+        );
+
+        // Wait for an action from the acting player (with timeout)
+        let recv_result = tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            action_rx.recv(),
+        )
+        .await;
+
+        let (sender_id, action) = match recv_result {
+            Ok(Some(msg)) => msg,
+            Ok(None) => {
+                println!("All action senders dropped — clients disconnected");
+                break;
+            }
+            Err(_) => {
+                // Timeout — auto-pass for the acting player
+                println!(
+                    "Timeout waiting for Player {}. Auto-passing.",
+                    acting_player.0
+                );
+                (acting_player, Action::PassPriority)
+            }
         };
+
+        println!(
+            "Received action from Player {}: {:?}",
+            sender_id.0, action
+        );
 
         if sender_id != acting_player {
             // Wrong player — send error
@@ -131,6 +165,12 @@ pub async fn run_game_session(start_info: GameStartInfo, card_store: Arc<CardSto
         // Apply the action
         match apply_action(&state, acting_player, &action) {
             Ok(new_state) => {
+                println!(
+                    "Action applied successfully. Life: P1={} P2={}. Battlefield: {}",
+                    new_state.players[0].life,
+                    new_state.players[1].life,
+                    new_state.battlefield.len()
+                );
                 // Notify opponent of the action
                 let acting_name = players
                     .iter()
@@ -150,6 +190,7 @@ pub async fn run_game_session(start_info: GameStartInfo, card_store: Arc<CardSto
                 broadcast_state(&state, &players);
             }
             Err(e) => {
+                println!("Action FAILED: {}", e);
                 if let Some(p) = players.iter().find(|p| p.player_id == acting_player) {
                     let _ = p.sender.send(ServerMessage::Error {
                         message: e.to_string(),
