@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback } from 'react'
+import { useEffect, useRef, useCallback, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { GameConnection } from '../api/websocket'
 import { useGameStore } from '../stores/gameStore'
@@ -56,6 +56,8 @@ export default function GameBoard() {
     setError,
     setGameOver,
     addOpponentAction,
+    addLogEntry,
+    gameLog,
     reset,
   } = useGameStore()
 
@@ -93,6 +95,8 @@ export default function GameBoard() {
     connRef.current?.sendAction(action)
   }, [])
 
+  const [showLog, setShowLog] = useState(false)
+  const logEndRef = useRef<HTMLDivElement>(null)
   const isMyTurn = gameState?.priority_holder === 'you'
 
   // Auto-pass when only action is pass_priority
@@ -168,20 +172,22 @@ export default function GameBoard() {
   const handleCardClick = (card: CardView) => {
     const canPlay = landActions.find(a => a.action?.PlayLand === card.object_id)
     if (canPlay) {
+      addLogEntry(`You played ${card.name}`, 'action')
       sendAction(canPlay.action)
       return
     }
     const canCast = castActions.find(a => a.action?.CastSpell?.[0] === card.object_id)
     if (canCast) {
+      addLogEntry(`You cast ${card.name}`, 'action')
       sendAction(canCast.action)
       return
     }
   }
 
   const handlePermanentClick = (perm: PermanentView) => {
-    // Tap for mana
     const canTap = tapActions.find(a => a.action?.ActivateAbility?.[0] === perm.object_id)
     if (canTap) {
+      addLogEntry(`You tapped ${perm.name}`, 'action')
       sendAction(canTap.action)
       return
     }
@@ -398,9 +404,47 @@ export default function GameBoard() {
       </div>
 
       {/* ===== ERROR OVERLAY ===== */}
+      {/* Error display */}
       {error && (
         <div className="absolute top-14 left-1/2 -translate-x-1/2 bg-red-900/90 text-white px-4 py-2 rounded-lg shadow-lg text-sm animate-fade-in z-50">
           {error}
+        </div>
+      )}
+
+      {/* Game Log Toggle */}
+      <button
+        onClick={() => setShowLog(!showLog)}
+        className="absolute top-14 right-2 bg-[#1a1a2e] border border-[#444] text-gray-400 hover:text-white px-2 py-1 rounded text-xs z-40"
+      >
+        {showLog ? 'Hide Log' : 'Log'}
+        {gameLog.length > 0 && (
+          <span className="ml-1 bg-[#c9a227] text-black px-1 rounded-full text-[9px]">{gameLog.length}</span>
+        )}
+      </button>
+
+      {/* Game Log Panel */}
+      {showLog && (
+        <div className="absolute top-24 right-2 w-[300px] max-h-[400px] bg-[#1a1a2e]/95 border border-[#444] rounded-lg shadow-xl z-40 flex flex-col animate-fade-in">
+          <div className="px-3 py-2 border-b border-[#333] flex justify-between items-center">
+            <span className="text-xs font-bold text-gray-300">Game Log</span>
+            <button onClick={() => setShowLog(false)} className="text-gray-500 hover:text-white text-xs">✕</button>
+          </div>
+          <div className="flex-1 overflow-y-auto p-2 text-[11px] leading-relaxed">
+            {gameLog.map((entry, i) => (
+              <div
+                key={i}
+                className={`py-0.5 ${
+                  entry.type === 'action' ? 'text-[#c9a227]' :
+                  entry.type === 'opponent' ? 'text-blue-300' :
+                  entry.type === 'error' ? 'text-red-400' :
+                  'text-gray-400'
+                }`}
+              >
+                {entry.message}
+              </div>
+            ))}
+            <div ref={logEndRef} />
+          </div>
         </div>
       )}
     </div>
