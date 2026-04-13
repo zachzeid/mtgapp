@@ -277,31 +277,41 @@ pub fn resolve_top_of_stack(state: &mut GameState) -> Result<(), GameError> {
     match &item.kind {
         StackItemKind::Spell {
             object_id,
-            effect: spell_effect,
+            effect: _spell_effect,
         } => {
             let obj_id = *object_id;
 
-            match spell_effect {
-                Effect::NoEffect => {
-                    // 3. Permanent spell: move from stack to battlefield
-                    if state.objects.contains_key(&obj_id) {
-                        let new_id = crate::zones::move_object(state, obj_id, Zone::Battlefield)?;
-                        crate::effects::register_static_effects(state, new_id);
-                        crate::replacement::apply_etb_modifications(state, new_id);
-                        state
-                            .pending_events
-                            .push(GameEvent::ObjectEnteredBattlefield {
-                                object_id: new_id,
-                                controller,
-                            });
-                    }
+            // Determine if this is a permanent spell or instant/sorcery
+            // by checking the card type — NOT the effect value.
+            // Imported cards may have empty abilities (NoEffect) but still
+            // need to go to the correct zone.
+            let is_permanent = state
+                .objects
+                .get(&obj_id)
+                .and_then(|obj| state.card_registry.get(&obj.card_id))
+                .map(|card| !card.is_instant() && !card.is_sorcery())
+                .unwrap_or(false);
+
+            // Always try to resolve the effect (even NoEffect is safe)
+            crate::resolve::resolve_effect(state, &ctx, &targets, &effect)?;
+
+            if is_permanent {
+                // Permanent spell (creature, enchantment, artifact, etc.): move to battlefield
+                if state.objects.contains_key(&obj_id) {
+                    let new_id = crate::zones::move_object(state, obj_id, Zone::Battlefield)?;
+                    crate::effects::register_static_effects(state, new_id);
+                    crate::replacement::apply_etb_modifications(state, new_id);
+                    state
+                        .pending_events
+                        .push(GameEvent::ObjectEnteredBattlefield {
+                            object_id: new_id,
+                            controller,
+                        });
                 }
-                _ => {
-                    // 4. Instant/sorcery: resolve effect then move to graveyard
-                    crate::resolve::resolve_effect(state, &ctx, &targets, &effect)?;
-                    if state.objects.contains_key(&obj_id) {
-                        crate::zones::move_object(state, obj_id, Zone::Graveyard)?;
-                    }
+            } else {
+                // Instant/sorcery: move to graveyard after resolving
+                if state.objects.contains_key(&obj_id) {
+                    crate::zones::move_object(state, obj_id, Zone::Graveyard)?;
                 }
             }
         }

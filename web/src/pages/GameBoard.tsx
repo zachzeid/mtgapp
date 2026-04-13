@@ -602,8 +602,8 @@ function PermanentCard({ perm, isOwn, highlight, onClick }: {
       {perm.tapped && (
         <div className="absolute top-0 left-0 bg-black/70 text-gray-400 text-[7px] px-0.5 rounded-br">T</div>
       )}
-      {/* Summoning sick indicator */}
-      {perm.summoning_sick && !perm.tapped && isOwn && (
+      {/* Summoning sick indicator — only for creatures (non-zero P/T) */}
+      {perm.summoning_sick && !perm.tapped && isOwn && perm.power !== null && (perm.power !== 0 || perm.toughness !== 0) && (
         <div className="absolute top-0 right-0 bg-yellow-900/80 text-yellow-400 text-[6px] px-0.5 rounded-bl">S</div>
       )}
     </div>
