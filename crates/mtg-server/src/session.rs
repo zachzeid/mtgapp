@@ -125,8 +125,10 @@ pub async fn run_game_session(start_info: GameStartInfo, card_store: Arc<CardSto
         );
 
         // Wait for an action from the acting player (with timeout)
+        // 5 second timeout — if player doesn't act, auto-pass
+        // (prevents game stalling when AI fails to connect)
         let recv_result = tokio::time::timeout(
-            std::time::Duration::from_secs(30),
+            std::time::Duration::from_secs(5),
             action_rx.recv(),
         )
         .await;

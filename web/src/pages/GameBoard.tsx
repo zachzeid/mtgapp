@@ -351,7 +351,11 @@ export default function GameBoard() {
           </div>
 
           {/* Center: Your hand */}
-          <div className="flex-1 flex gap-1.5 justify-center overflow-x-auto pb-1">
+          <div className="flex-1 flex flex-col items-center min-w-0">
+            <div className="text-[10px] text-gray-500 mb-0.5">
+              Hand ({gameState.your_hand.length})
+            </div>
+            <div className="flex gap-1.5 justify-center overflow-x-auto pb-1 max-w-full">
             {gameState.your_hand.map(card => {
               const canPlay = landActions.some(a => a.action?.PlayLand === card.object_id)
               const canCast = castActions.some(a => a.action?.CastSpell?.[0] === card.object_id)
@@ -362,8 +366,8 @@ export default function GameBoard() {
                   key={card.object_id}
                   className={`relative w-[72px] h-[100px] rounded cursor-pointer transition-all duration-200 hover:-translate-y-3 hover:scale-110 hover:z-10 animate-card-enter shrink-0 ${
                     isPlayable ? 'ring-2 ring-[#c9a227] animate-pulse-gold' : ''
-                  }`}
-                  title={`${card.name}\n${card.mana_cost}\n${card.type_line}\n${card.oracle_text}`}
+                  } group`}
+                  title={card.name}
                   onClick={() => handleCardClick(card)}
                 >
                   <img
@@ -387,6 +391,7 @@ export default function GameBoard() {
                 </div>
               )
             })}
+            </div>
           </div>
 
           {/* Right: Action buttons + mana */}
