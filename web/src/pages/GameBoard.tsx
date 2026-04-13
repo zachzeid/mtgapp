@@ -96,8 +96,14 @@ export default function GameBoard() {
   }, [])
 
   const [showLog, setShowLog] = useState(false)
+  const [targetingSpell, setTargetingSpell] = useState<{ cardName: string; objectId: number; options: typeof castActions } | null>(null)
   const logEndRef = useRef<HTMLDivElement>(null)
   const isMyTurn = gameState?.priority_holder === 'you'
+
+  // Clear targeting mode when state changes
+  useEffect(() => {
+    setTargetingSpell(null)
+  }, [gameState?.step, gameState?.turn_number])
 
   // Auto-pass when only action is pass_priority
   useEffect(() => {
@@ -170,16 +176,34 @@ export default function GameBoard() {
     && gameState.legal_actions[0].tool_name === 'pass_priority'
 
   const handleCardClick = (card: CardView) => {
+    // Cancel targeting if clicking a different card
+    setTargetingSpell(null)
+
     const canPlay = landActions.find(a => a.action?.PlayLand === card.object_id)
     if (canPlay) {
       addLogEntry(`You played ${card.name}`, 'action')
       sendAction(canPlay.action)
       return
     }
-    const canCast = castActions.find(a => a.action?.CastSpell?.[0] === card.object_id)
-    if (canCast) {
+
+    // Find all cast options for this card (may have multiple targets)
+    const cardCastOptions = castActions.filter(a => a.action?.CastSpell?.[0] === card.object_id)
+
+    if (cardCastOptions.length === 1) {
+      // Only one option (no target or single target) — cast immediately
       addLogEntry(`You cast ${card.name}`, 'action')
-      sendAction(canCast.action)
+      sendAction(cardCastOptions[0].action)
+      return
+    }
+
+    if (cardCastOptions.length > 1) {
+      // Multiple targets available — enter targeting mode
+      setTargetingSpell({
+        cardName: card.name,
+        objectId: card.object_id,
+        options: cardCastOptions,
+      })
+      addLogEntry(`Choose a target for ${card.name}...`, 'system')
       return
     }
   }
@@ -404,6 +428,39 @@ export default function GameBoard() {
       </div>
 
       {/* ===== ERROR OVERLAY ===== */}
+      {/* Targeting overlay */}
+      {targetingSpell && (
+        <div className="absolute inset-0 bg-black/40 z-30 flex items-center justify-center animate-fade-in"
+             onClick={() => setTargetingSpell(null)}>
+          <div className="bg-[#1a1a2e] border border-[#c9a227] rounded-lg p-4 max-w-[400px] shadow-2xl"
+               onClick={e => e.stopPropagation()}>
+            <h3 className="text-white font-bold mb-1">Choose target for {targetingSpell.cardName}</h3>
+            <p className="text-gray-400 text-xs mb-3">Click a target or press Escape to cancel</p>
+            <div className="flex flex-col gap-1 max-h-[300px] overflow-y-auto">
+              {targetingSpell.options.map((opt, i) => (
+                <button
+                  key={i}
+                  onClick={() => {
+                    addLogEntry(`You cast ${targetingSpell.cardName} → ${opt.description}`, 'action')
+                    sendAction(opt.action)
+                    setTargetingSpell(null)
+                  }}
+                  className="text-left px-3 py-2 bg-[#0a0a15] border border-[#333] rounded hover:border-[#c9a227] hover:bg-[#15152a] transition-colors text-sm text-gray-200"
+                >
+                  {opt.description}
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={() => setTargetingSpell(null)}
+              className="mt-3 w-full py-1 text-gray-500 text-xs hover:text-white"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Error display */}
       {error && (
         <div className="absolute top-14 left-1/2 -translate-x-1/2 bg-red-900/90 text-white px-4 py-2 rounded-lg shadow-lg text-sm animate-fade-in z-50">
